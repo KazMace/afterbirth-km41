@@ -197,6 +197,7 @@ pub fn box_text(message: &str, location: Option<&str>, log: &Result<PathBuf, Str
 
 /// Whether the box is turned off (`ORB_UI_NO_CRASH_DIALOG` set and not empty or `0`): for
 /// tests, and for a machine with no desktop.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn no_dialog() -> bool {
     std::env::var_os("ORB_UI_NO_CRASH_DIALOG").is_some_and(|v| !v.is_empty() && v != "0")
 }
@@ -271,6 +272,7 @@ fn handle(version: &str, info: &PanicHookInfo) {
             "OpenRB-338: the crash log could not be saved: {e}"
         )),
     }
+    #[cfg(not(target_os = "android"))]
     if !no_dialog() {
         let _ = rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)

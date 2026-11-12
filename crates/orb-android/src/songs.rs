@@ -1,0 +1,77 @@
+//! The songs preloaded on Android: the demo songs of `tests/songs/shipped`, written to the
+//! songs folder at the first start (generated list; one line per file).
+
+pub const SONGS: &[(&str, &[u8])] = &[
+    (
+        "A Taste of Haste.rbs",
+        include_bytes!("../../../tests/songs/shipped/A Taste of Haste.rbs"),
+    ),
+    (
+        "Alloy Cowboy Resurrection.rbs",
+        include_bytes!("../../../tests/songs/shipped/Alloy Cowboy Resurrection.rbs"),
+    ),
+    (
+        "Calm.rbs",
+        include_bytes!("../../../tests/songs/shipped/Calm.rbs"),
+    ),
+    (
+        "Clodhopper.rbs",
+        include_bytes!("../../../tests/songs/shipped/Clodhopper.rbs"),
+    ),
+    (
+        "Fast Forward.rbs",
+        include_bytes!("../../../tests/songs/shipped/Fast Forward.rbs"),
+    ),
+    (
+        "Fonda Workout.rbs",
+        include_bytes!("../../../tests/songs/shipped/Fonda Workout.rbs"),
+    ),
+    (
+        "G-Spot.rbs",
+        include_bytes!("../../../tests/songs/shipped/G-Spot.rbs"),
+    ),
+    (
+        "Groove It Up a 2nd Time!.rbs",
+        include_bytes!("../../../tests/songs/shipped/Groove It Up a 2nd Time!.rbs"),
+    ),
+    (
+        "Metallicon City.rbs",
+        include_bytes!("../../../tests/songs/shipped/Metallicon City.rbs"),
+    ),
+    (
+        "Multiball Challenge.rbs",
+        include_bytes!("../../../tests/songs/shipped/Multiball Challenge.rbs"),
+    ),
+    (
+        "Mutilated Species II.rbs",
+        include_bytes!("../../../tests/songs/shipped/Mutilated Species II.rbs"),
+    ),
+    (
+        "RSI.rbs",
+        include_bytes!("../../../tests/songs/shipped/RSI.rbs"),
+    ),
+    (
+        "ReBirth 1.0 Default Song.rbs",
+        include_bytes!("../../../tests/songs/shipped/ReBirth 1.0 Default Song.rbs"),
+    ),
+    (
+        "Silent Default Song.rbs",
+        include_bytes!("../../../tests/songs/shipped/Silent Default Song.rbs"),
+    ),
+    (
+        "SuperNova.rbs",
+        include_bytes!("../../../tests/songs/shipped/SuperNova.rbs"),
+    ),
+    (
+        "TGV's KiloMix '98.rbs",
+        include_bytes!("../../../tests/songs/shipped/TGV's KiloMix '98.rbs"),
+    ),
+    (
+        "Trakka Rekka.rbs",
+        include_bytes!("../../../tests/songs/shipped/Trakka Rekka.rbs"),
+    ),
+    (
+        "Transfusion.rbs",
+        include_bytes!("../../../tests/songs/shipped/Transfusion.rbs"),
+    ),
+];

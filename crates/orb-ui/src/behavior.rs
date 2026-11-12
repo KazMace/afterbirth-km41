@@ -141,11 +141,12 @@ pub fn tr909_step_value(c: u8, accent_row: bool, flam_on: bool, m: Mods) -> u8 {
 /// (x 10..274, y 71..85: 12 cells of 22 px) or the upper labels (x 78..184, y 43..55: the
 /// slots 3..7).
 pub fn tr808_hit(x: f32, y: f32) -> Option<usize> {
-    if (71.0..85.0).contains(&y) && (10.0..274.0).contains(&x) {
-        return Some(((x - 10.0) / 22.0) as usize);
+    // 12 cells of 29 px from x 9 (Afterbirth: the 808 fills its section)
+    if (71.0..85.0).contains(&y) && (9.0..357.0).contains(&x) {
+        return Some(((x - 9.0) / 29.0) as usize);
     }
-    if (43.0..55.0).contains(&y) && (78.0..184.0).contains(&x) {
-        return Some(((x - 78.0) / 22.0) as usize + 3);
+    if (43.0..55.0).contains(&y) && (96.0..241.0).contains(&x) {
+        return Some(((x - 96.0) / 29.0) as usize + 3);
     }
     None
 }
@@ -169,7 +170,7 @@ pub fn tr909_hit(x: f32, y: f32) -> Option<usize> {
 
 /// The TR-808 step under `x` (section pixels): 16 cells of 16 px from x 14.
 pub fn tr808_step(x: f32) -> Option<usize> {
-    let i = ((x - 14.0) / 16.0).floor();
+    let i = ((x - 15.0) / 21.0).floor();
     (0.0..16.0).contains(&i).then_some(i as usize)
 }
 

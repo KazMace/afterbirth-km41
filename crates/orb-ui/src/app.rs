@@ -156,6 +156,14 @@ pub struct App {
     /// Whether the window draws the menu bar (the window of OpenRB-338 does; the headless tests
     /// of the panel at 1:1 do not).
     pub menu: bool,
+    /// Touch screens (crates/orb-android): the panel may be shown larger than the window and
+    /// panned by dragging its background; a double tap on the background switches between
+    /// that and the whole panel.
+    pub pan_zoom: bool,
+    /// The user's choice of the zoomed view; `None` follows the screen's size.
+    pub(crate) zoom: Option<bool>,
+    /// The zoomed view's top left corner, in panel pixels.
+    pub(crate) pan: Vec2,
     pub(crate) prompt: Option<Then>,
     pub(crate) after_save: Option<Then>,
     pub(crate) export: Option<Job>,
@@ -226,6 +234,9 @@ impl App {
             status: None,
             key_mode: KeyMode::default(),
             menu: false,
+            pan_zoom: false,
+            zoom: None,
+            pan: Vec2::ZERO,
             prompt: None,
             after_save: None,
             export: None,
@@ -453,7 +464,7 @@ fn missing_part(name: &str) {
 /// [`PART_TEXTURE_FRAMES`] frames, the sizes of a window size left behind.
 #[derive(Clone, Default)]
 pub struct PartTextures {
-    map: std::collections::HashMap<(usize, u32, u32), PartTexture>,
+    map: std::collections::HashMap<(usize, usize, u32, u32), PartTexture>,
     /// The pass of the last sweep.
     swept: u64,
 }
@@ -485,7 +496,7 @@ impl PartTextures {
 
     /// The texture of `key` drawn in pass `pass`, if the map has it. Once per
     /// [`PART_TEXTURE_FRAMES`] passes the textures unused that long are dropped.
-    fn get(&mut self, key: &(usize, u32, u32), pass: u64) -> Option<egui::load::SizedTexture> {
+    fn get(&mut self, key: &(usize, usize, u32, u32), pass: u64) -> Option<egui::load::SizedTexture> {
         if pass >= self.swept + PART_TEXTURE_FRAMES {
             self.swept = pass;
             self.map.retain(|_, t| t.used + PART_TEXTURE_FRAMES > pass);
@@ -515,7 +526,14 @@ fn paint_part_with(ui: &Ui, name: &str, rect: Rect, rot: Option<(f32, Vec2)>, ti
     let ctx = ui.ctx();
     let ppp = ui.pixels_per_point();
     let pixels = (rect.round_to_pixels(ppp).size() * ppp).round();
-    let key = (part.uri.as_ptr() as usize, pixels.x as u32, pixels.y as u32);
+    // the theme is part of the key: a theme change rasterizes the parts again
+    let theme = crate::theme::current();
+    let key = (
+        part.uri.as_ptr() as usize,
+        theme,
+        pixels.x as u32,
+        pixels.y as u32,
+    );
     let pass = ctx.cumulative_pass_nr();
     let cached = ctx.data_mut(|d| {
         d.get_temp_mut_or_default::<PartTextures>(PartTextures::id())
@@ -535,7 +553,8 @@ fn paint_part_with(ui: &Ui, name: &str, rect: Rect, rot: Option<(f32, Vec2)>, ti
                 maintain_aspect_ratio: false,
             });
             let options = resvg::usvg::Options::default();
-            let Ok(image) = egui_extras::image::load_svg_bytes_with_size(part.svg, hint, &options)
+            let svg = crate::theme::apply(theme, name, part.svg);
+            let Ok(image) = egui_extras::image::load_svg_bytes_with_size(&svg, hint, &options)
             else {
                 missing_part(name);
                 return;
@@ -594,7 +613,10 @@ impl App {
             // the panel takes the window below the menu bar
             avail.min.y += MENU_H;
         }
-        let view = View::fit(avail, ui.ctx().pixels_per_point());
+        let view = self.view(ui, avail);
+        // a zoomed panel is larger than its area: nothing of it over the menu bar
+        let window_clip = ui.clip_rect();
+        ui.set_clip_rect(window_clip.intersect(avail));
         let now = ui.input(|i| i.time);
         self.panel.held = None;
 
@@ -658,6 +680,7 @@ impl App {
         self.ctls = ctls;
         self.drum_strips(ui, &view);
         self.instrument_selection(ui, &view);
+        ui.set_clip_rect(window_clip);
 
         // Send what was done, take what the engine did (the panel follows playback).
         self.note_edits();
@@ -788,6 +811,45 @@ impl App {
     }
 
     /// A click anywhere inside a row gives the row the focus (`sub_42ADBB`).
+    /// Where the panel is drawn in `avail`: fitted whole, or (`pan_zoom`, on a screen where the
+    /// whole panel would be small) at least as wide as the area and panned by dragging the
+    /// background. The background is registered before the controls, which so keep their own
+    /// presses and drags.
+    fn view(&mut self, ui: &mut Ui, avail: Rect) -> View {
+        /// The whole panel below this scale is too small for fingers: zoom by default.
+        const ZOOM_BELOW: f32 = 1.0;
+        /// The zoomed view's smallest scale (points per panel pixel).
+        const ZOOM_MIN: f32 = 1.3;
+        let ppp = ui.ctx().pixels_per_point();
+        let fit = View::fit(avail, ppp);
+        if !self.pan_zoom {
+            return fit;
+        }
+        let bg = ui.interact(avail, egui::Id::unique("panel_pan"), Sense::click_and_drag());
+        // in the screen's own points: a zoom factor (larger menus) must not change the choice
+        let auto = fit.scale * ui.ctx().zoom_factor() < ZOOM_BELOW;
+        if bg.double_clicked() {
+            self.zoom = Some(!self.zoom.unwrap_or(auto));
+        }
+        if !self.zoom.unwrap_or(auto) {
+            return fit;
+        }
+        let scale = (avail.width() / PANEL_W).max(ZOOM_MIN).max(fit.scale);
+        if bg.dragged() {
+            self.pan -= bg.drag_delta() / scale;
+        }
+        let size = Vec2::new(PANEL_W, PANEL_H);
+        self.pan = self
+            .pan
+            .clamp(Vec2::ZERO, (size - avail.size() / scale).max(Vec2::ZERO));
+        // a side that fits is centered (its pan is 0)
+        let slack = ((avail.size() - size * scale) / 2.0).max(Vec2::ZERO);
+        View {
+            origin: (avail.min + slack - self.pan * scale).round_to_pixels(ppp),
+            scale,
+        }
+    }
+
     fn focus_click(&mut self, ui: &Ui, view: &View) {
         let pressed = ui.input(|i| {
             i.pointer
@@ -1020,7 +1082,7 @@ impl App {
     fn drum_strips(&mut self, ui: &mut Ui, view: &View) {
         for is808 in [true, false] {
             let (origin, x0, y0, w, h) = if is808 {
-                (layout::TR808_ORIGIN, 14.0, 91.0, 256.0, 17.0)
+                (layout::TR808_ORIGIN, 15.0, 91.0, 336.0, 17.0)
             } else {
                 (layout::TR909_ORIGIN, 26.0, 94.0, 336.0, 16.0)
             };
@@ -1126,11 +1188,11 @@ impl App {
         let upper = (3..=7).contains(&i)
             && self.panel.switch_position(&format!("tr808.slot{i}_switch")) == 0;
         let (fx, fy) = if upper {
-            (o8.0 + 78.0 + 22.0 * (i - 3) as f32, o8.1 + 42.0)
+            (o8.0 + 96.0 + 29.0 * (i - 3) as f32, o8.1 + 42.0)
         } else {
-            (o8.0 + 10.0 + 22.0 * i as f32, o8.1 + 71.0)
+            (o8.0 + 9.0 + 29.0 * i as f32, o8.1 + 71.0)
         };
-        paint_part(ui, "sel_22x14", view.rect(fx, fy, 22.0, 14.0));
+        paint_part(ui, "sel_29x14", view.rect(fx, fy, 29.0, 14.0));
         let i = self.panel.inst909;
         let (name, x, y, w, h) = match i {
             0 => ("sel_22x14", 4.0, 4.0, 22.0, 14.0),
@@ -1181,7 +1243,8 @@ fn paint_arc(ui: &Ui, view: &View, c: &Ctl, k: &KnobDesign, a0: f32, a: f32) {
     }
     let center = view.origin + Vec2::new(c.x + k.cx, c.y + k.cy) * view.scale;
     let r = k.ring_r * view.scale;
-    let color = Color32::from_rgb(k.arc[0], k.arc[1], k.arc[2]);
+    let arc = crate::theme::color(k.arc);
+    let color = Color32::from_rgb(arc[0], arc[1], arc[2]);
     // The arcs are three quarters of the panel's vertices: each is tessellated once per look
     // (place, angles, width, color, density, clip) and then drawn as that mesh, which egui
     // passes through unchanged (task-153).

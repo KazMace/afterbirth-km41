@@ -151,9 +151,11 @@ fn embed_windows_resources(manifest: &Path, version: &str) {
     );
     let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join("openrb.rc");
     fs::write(&path, rc).unwrap();
-    embed_resource::compile(&path, embed_resource::NONE)
-        .manifest_required()
-        .unwrap();
+    // A cross build without a resource compiler (no windres) still gives a working program,
+    // without the icon and the version resource.
+    if let Err(e) = embed_resource::compile(&path, embed_resource::NONE).manifest_required() {
+        println!("cargo:warning=the Windows resources are left out: {e:?}");
+    }
 }
 
 fn main() {

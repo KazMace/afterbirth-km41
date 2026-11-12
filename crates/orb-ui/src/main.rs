@@ -203,6 +203,13 @@ fn attach_parent_console() {
 fn main() -> eframe::Result {
     #[cfg(all(windows, not(debug_assertions)))]
     attach_parent_console();
+    // Direct3D 12 unless the user chose a backend: an old Intel Vulkan driver (igvk64.dll
+    // 31.0.101.2135) crashes at the start.
+    #[cfg(windows)]
+    if std::env::var_os("WGPU_BACKEND").is_none() {
+        // SAFETY: the first thing `main` does, before any other thread exists.
+        unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
+    }
     // before anything that can panic: a panic writes a crash log and shows a box (task-157)
     orb_ui::crash::install(orb_ui::about::VERSION);
     let Args {
@@ -276,7 +283,7 @@ fn main() -> eframe::Result {
 
     // The window starts maximized; an explicit --size opens at that size instead.
     let viewport = egui::ViewportBuilder::default()
-        .with_title("OpenRB-338")
+        .with_title("Afterbirth KM41")
         .with_app_id("OpenRB-338")
         .with_icon(Arc::new(orb_ui::art::app_icon(256)))
         // the menu bar is above the panel
@@ -327,6 +334,7 @@ fn main() -> eframe::Result {
             app.menu = true;
             app.enable_logo_anim();
             app.settings = Settings::load();
+            orb_ui::theme::set(orb_ui::theme::by_name(&app.settings.theme).unwrap_or(0));
             // the song (or the new empty song) and its mod's startup sound; nothing in the demo,
             // which has no player
             // (the errors of the start are one box)

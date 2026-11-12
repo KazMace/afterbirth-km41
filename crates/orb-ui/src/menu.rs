@@ -96,6 +96,8 @@ pub enum Cmd {
     /// "Play Mod Startup Sound" of the Options menu (the original's Edit > Preferences).
     ToggleStartupSound,
     SetKeyMode(KeyMode),
+    /// A theme of the Options menu (`theme::THEMES`), kept in the settings.
+    SetTheme(usize),
 }
 
 /// One entry of the Mods menu: a mod of the Mods folder, or the several mods that share an
@@ -923,6 +925,13 @@ impl App {
                 }
             }
             Cmd::SetKeyMode(m) => self.key_mode = m,
+            Cmd::SetTheme(i) => {
+                crate::theme::set(i);
+                self.settings.theme = crate::theme::THEMES[crate::theme::current()].name.to_owned();
+                if let Err(e) = self.settings.save() {
+                    self.fail(e);
+                }
+            }
         }
     }
 
@@ -1083,7 +1092,7 @@ impl App {
     /// The window's title: the song's name, marked when modified.
     pub fn update_title(&mut self, ctx: &Context) {
         let title = format!(
-            "OpenRB-338 - {}{}",
+            "Afterbirth KM41 - {}{}",
             self.doc.name(),
             if self.doc.modified { " *" } else { "" }
         );
@@ -1243,6 +1252,15 @@ impl App {
                                 cmd = Some(Cmd::SetKeyMode(KeyMode::Patterns));
                                 ui.close();
                             }
+                            ui.separator();
+                            ui.menu_button("Theme", |ui| {
+                                for (i, t) in crate::theme::THEMES.iter().enumerate() {
+                                    if ui.radio(crate::theme::current() == i, t.name).clicked() {
+                                        cmd = Some(Cmd::SetTheme(i));
+                                        ui.close();
+                                    }
+                                }
+                            });
                         });
                         // Last in the bar. An item is one line of `HELP_ITEMS`.
                         ui.menu_button("Help", |ui| {
@@ -1264,7 +1282,7 @@ impl App {
 /// The items of the Help menu, in order.
 const HELP_ITEMS: &[(&str, Cmd)] = &[
     ("Keyboard Shortcuts...", Cmd::KeyHelp),
-    ("About OpenRB-338...", Cmd::About),
+    ("About Afterbirth KM41...", Cmd::About),
 ];
 
 /// A menu item with its shortcut; true when clicked (the menu closes).

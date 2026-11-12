@@ -668,10 +668,10 @@ fn steps(out: &mut Vec<Part>) {
         for (state, on) in [("off", false), ("on", true)] {
             out.push(Part::new(
                 format!("step808_{name}_{state}"),
-                16.0,
+                21.0,
                 17.0,
                 |s| {
-                    s.rect(0.5, 0.0, 15.0, 17.0, 2.0, color);
+                    s.rect(0.5, 0.0, 20.0, 17.0, 2.0, color);
                     let led = if !on {
                         "#00000040"
                     } else if name == "red" {
@@ -679,7 +679,7 @@ fn steps(out: &mut Vec<Part>) {
                     } else {
                         pal::RED
                     };
-                    s.rect(2.5, 1.5, 11.0, 5.0, 1.5, led);
+                    s.rect(3.5, 1.5, 14.0, 5.0, 1.5, led);
                 },
             ));
         }
@@ -703,7 +703,7 @@ fn steps(out: &mut Vec<Part>) {
         }
     }
     // Overlays that mark the selected instrument in the legend rows.
-    for (w, h) in [(22.0, 14.0), (42.0, 14.0), (21.0, 14.0)] {
+    for (w, h) in [(22.0, 14.0), (29.0, 14.0), (42.0, 14.0), (21.0, 14.0)] {
         out.push(Part::new(format!("sel_{}x{}", n(w), n(h)), w, h, |s| {
             s.rect(0.0, 0.0, w, h, 2.0, "#f08a2440");
             s.rect_stroke(0.75, 0.75, w - 1.5, h - 1.5, 1.5, pal::ORANGE, 1.5);
@@ -905,28 +905,14 @@ pub const LOGO_PIECES: [&str; 7] = [
 /// Our own wordmark, `OPENRB-338`: the whole, and its pieces (`LOGO_PIECES`) for task-114.
 /// The underline is four segments in the 808's step colors.
 fn logo(out: &mut Vec<Part>) {
-    let cap = 14.0;
+    // 'AFTERBIRTH' in INK and 'KM41' in ORANGE on one line, as wide as the underline (118).
     let x0 = 8.0;
-    // 'OPEN' and 'RB-' are one INK run in the whole word: each piece draws its glyphs of that
-    // run (`text_range`), so the pieces sit exactly where the whole put them.
-    let x_338 = x0 + font::text_width(cap, "OPENRB-") + font::gap(cap);
-    let run = |s: &mut Svg, from, to| {
-        font::text_range(
-            s,
-            x0,
-            17.0,
-            cap,
-            Anchor::Start,
-            pal::INK,
-            "OPENRB-",
-            from..to,
-        );
-    };
-    let open = |s: &mut Svg| run(s, 0, 4);
-    let rb338 = |s: &mut Svg| {
-        run(s, 4, 7);
-        text(s, x_338, 17.0, cap, Anchor::Start, pal::ORANGE, "338");
-    };
+    let (a, b) = ("AFTERBIRTH", "KM41");
+    let width = |cap: f32| font::text_width(cap, a) + 2.0 * font::gap(cap) + font::text_width(cap, b);
+    let cap = (14.0 * 118.0 / width(14.0)).min(14.0);
+    let x_b = x0 + font::text_width(cap, a) + 2.0 * font::gap(cap);
+    let open = |s: &mut Svg| text(s, x0, 18.0, cap, Anchor::Start, pal::INK, a);
+    let rb338 = |s: &mut Svg| text(s, x_b, 18.0, cap, Anchor::Start, pal::ORANGE, b);
     let line = |s: &mut Svg, i: usize| {
         s.rect(8.0 + 29.9 * i as f32, 28.0, 28.4, 1.5, 0.75, STEP_COLORS[i]);
     };
@@ -1028,56 +1014,47 @@ fn tb303_bg(out: &mut Vec<Part>) {
     }));
 }
 
-const LEVEL_808: [f32; 12] = [
-    14.0, 36.0, 58.0, 80.0, 102.0, 124.0, 146.0, 168.0, 190.0, 212.0, 234.0, 256.0,
-];
+/// The 808's twelve instrument columns fill the section (there is no mod window): cells of
+/// `PITCH_808` from `CELL_X0_808`, a knob centered in each.
+pub const PITCH_808: f32 = 29.0;
+pub const CELL_X0_808: f32 = 9.0;
+/// The left edge of the 13 px knob of column `k`.
+pub const fn col_808(k: usize) -> f32 {
+    CELL_X0_808 + PITCH_808 * k as f32 + 8.0
+}
 const NAMES_808: [&str; 12] = [
     "AC", "BD", "SD", "LT", "MT", "HT", "RS", "CP", "CB", "CY", "OH", "CH",
 ];
-/// The mod's window (x, y, w, h) in the 808's space right of the legend.
-pub const MOD_VIEW_808: (f32, f32, f32, f32) = (278.0, 5.0, 84.0, 105.0);
 
 fn tr808_bg(out: &mut Vec<Part>) {
     out.push(Part::new("bg_tr808", 366.0, 115.0, |s| {
         face(s, 366.0, 115.0, pal::CHARCOAL);
         let ink = pal::INK;
-        for x in LEVEL_808 {
-            label(s, x + 6.5, 5.0, 2.8, ink, "LEVEL");
+        for k in 0..12 {
+            label(s, col_808(k) + 6.5, 5.0, 2.8, ink, "LEVEL");
         }
-        for (x, t) in [
-            (36.0, "TONE"),
-            (58.0, "TONE"),
-            (80.0, "TUNE"),
-            (102.0, "TUNE"),
-            (124.0, "TUNE"),
-            (212.0, "TONE"),
+        for (k, t) in [
+            (1, "TONE"),
+            (2, "TONE"),
+            (3, "TUNE"),
+            (4, "TUNE"),
+            (5, "TUNE"),
+            (9, "TONE"),
         ] {
-            label(s, x + 6.5, 27.7, 2.8, ink, t);
+            label(s, col_808(k) + 6.5, 27.7, 2.8, ink, t);
         }
-        for (x, t) in [
-            (36.0, "DECAY"),
-            (58.0, "SNAPPY"),
-            (212.0, "DECAY"),
-            (234.0, "DECAY"),
-        ] {
-            label(s, x + 6.5, 50.7, 2.8, ink, t);
+        for (k, t) in [(1, "DECAY"), (2, "SNAPPY"), (9, "DECAY"), (10, "DECAY")] {
+            label(s, col_808(k) + 6.5, 50.7, 2.8, ink, t);
         }
         for (k, t) in ["LC", "MC", "HC", "CL", "MA"].into_iter().enumerate() {
-            label(s, 86.5 + 22.0 * k as f32, 49.0, 3.0, pal::INK_DIM, t);
+            label(s, col_808(k + 3) + 6.5, 49.0, 3.0, pal::INK_DIM, t);
         }
-        // The legend row: 12 cells of 22 px.
+        // The legend row: 12 cells of `PITCH_808`.
         for (i, name) in NAMES_808.into_iter().enumerate() {
-            let x = 10.0 + 22.0 * i as f32;
-            s.rect(x + 0.5, 71.0, 21.0, 14.0, 2.0, "#1c1d1f");
-            label(s, x + 11.0, 78.0, 3.8, ink, name);
+            let x = CELL_X0_808 + PITCH_808 * i as f32;
+            s.rect(x + 0.5, 71.0, PITCH_808 - 1.0, 14.0, 2.0, "#1c1d1f");
+            label(s, x + PITCH_808 / 2.0, 78.0, 3.8, ink, name);
         }
-    }));
-    // The mod's window right of the legend: a dark well for the mod's splash.jpg and its
-    // name, which the app paints into it (MOD_VIEW_808).
-    let (_, _, w, h) = MOD_VIEW_808;
-    out.push(Part::new("mod_view", w, h, move |s| {
-        s.rect(0.0, 0.0, w, h, 2.0, "#101216");
-        s.rect_stroke(0.25, 0.25, w - 0.5, h - 0.5, 2.0, "#000000", 0.5);
     }));
 }
 
@@ -1178,6 +1155,10 @@ fn mixer_bg(out: &mut Vec<Part>) {
         // pan and delay send side by side; the fader and the routing keys below
         label(s, 19.0, 52.5, 3.0, pal::INK_DIM, "PAN");
         label(s, 51.0, 52.5, 3.0, pal::INK_DIM, "DELAY");
+        // the fader under PAN is the channel's volume: its name reads upward at its left
+        s.g_rotate(-90.0, 6.0, 85.0);
+        label(s, 6.0, 85.0, 3.0, pal::INK_DIM, "VOL");
+        s.end_g();
     }));
 }
 

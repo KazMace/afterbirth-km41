@@ -1,0 +1,19 @@
+[package]
+name = "orb-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The Android entry point: OpenRB-338's panel in a NativeActivity"
+
+[lib]
+# cdylib: the shared library the NativeActivity loads.
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+orb-ui = { path = "../orb-ui" }
+orb-engine = { path = "../orb-engine" }
+orb-player = { path = "../orb-player" }
+rbm = { path = "../rbm" }
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "wgpu", "android-native-activity"] }
+winit = { version = "0.30.13", features = ["android-native-activity"] }

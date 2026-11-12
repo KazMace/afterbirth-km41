@@ -25,7 +25,7 @@ const CONTENT_H: f32 = 200.0;
 const TEXT_X: f32 = 108.0;
 
 /// The name of the app.
-pub const NAME: &str = "OpenRB-338";
+pub const NAME: &str = "Afterbirth KM41";
 /// The project page.
 pub const URL: &str = "https://github.com/pingw33n/openrb-338";
 /// The user's public collections, shown under the project page as `label url` (task-138).
@@ -118,7 +118,11 @@ impl App {
                     line_at(ui, TEXT_X, y, f);
                 };
                 line(ui, 104.0, &|ui| {
-                    ui.label(RichText::new(format!("Version {VERSION}")).color(INK_DIM));
+                    // a rebrand of OpenRB-338: the credit and the license stay (GPL-3.0)
+                    ui.label(
+                        RichText::new(format!("Version {VERSION}, based on OpenRB-338 (GPL-3.0)"))
+                            .color(INK_DIM),
+                    );
                 });
                 line(ui, 126.0, &|ui| {
                     ui.hyperlink_to(URL, URL);

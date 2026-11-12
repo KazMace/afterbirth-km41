@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use crate::parts::{
     EDIT_303, FLAGS_303, KNOB_SWEEP, KNOB_X0_303, KNOBS, KNOBS_909, LEFT_X_303, LOGO_X, LOGO_Y,
-    MOD_VIEW_808, STEPS_Y_909, WHITE_303, column_909, knob_y_909,
+    CELL_X0_808, PITCH_808, STEPS_Y_909, WHITE_303, col_808, column_909, knob_y_909,
 };
 use crate::svg::{Part, Svg, arc_path, n, pal};
 
@@ -327,28 +327,28 @@ fn tb303(b: &mut Builder, r: usize) {
 
 /// (x, y, design, id) of the 808's knobs.
 const KNOBS_808: [(f32, f32, usize, &str); 22] = [
-    (14.0, 9.0, KNOB_808_RED, "ac_level"),
-    (36.0, 9.0, KNOB_808_RED, "bd_level"),
-    (36.0, 31.0, KNOB_808_WHITE, "bd_tone"),
-    (36.0, 54.0, KNOB_808_WHITE, "bd_decay"),
-    (58.0, 9.0, KNOB_808_RED, "sd_level"),
-    (58.0, 31.0, KNOB_808_WHITE, "sd_tone"),
-    (58.0, 54.0, KNOB_808_WHITE, "sd_snappy"),
-    (80.0, 9.0, KNOB_808_RED, "lt_level"),
-    (80.0, 31.0, KNOB_808_WHITE, "lt_tuning"),
-    (102.0, 9.0, KNOB_808_RED, "mt_level"),
-    (102.0, 31.0, KNOB_808_WHITE, "mt_tuning"),
-    (124.0, 9.0, KNOB_808_RED, "ht_level"),
-    (124.0, 31.0, KNOB_808_WHITE, "ht_tuning"),
-    (146.0, 9.0, KNOB_808_RED, "rs_level"),
-    (168.0, 9.0, KNOB_808_RED, "cp_level"),
-    (190.0, 9.0, KNOB_808_RED, "cb_level"),
-    (212.0, 9.0, KNOB_808_RED, "cy_level"),
-    (212.0, 31.0, KNOB_808_WHITE, "cy_tone"),
-    (212.0, 54.0, KNOB_808_WHITE, "cy_decay"),
-    (234.0, 9.0, KNOB_808_RED, "oh_level"),
-    (234.0, 54.0, KNOB_808_WHITE, "oh_decay"),
-    (256.0, 9.0, KNOB_808_RED, "ch_level"),
+    (col_808(0), 9.0, KNOB_808_RED, "ac_level"),
+    (col_808(1), 9.0, KNOB_808_RED, "bd_level"),
+    (col_808(1), 31.0, KNOB_808_WHITE, "bd_tone"),
+    (col_808(1), 54.0, KNOB_808_WHITE, "bd_decay"),
+    (col_808(2), 9.0, KNOB_808_RED, "sd_level"),
+    (col_808(2), 31.0, KNOB_808_WHITE, "sd_tone"),
+    (col_808(2), 54.0, KNOB_808_WHITE, "sd_snappy"),
+    (col_808(3), 9.0, KNOB_808_RED, "lt_level"),
+    (col_808(3), 31.0, KNOB_808_WHITE, "lt_tuning"),
+    (col_808(4), 9.0, KNOB_808_RED, "mt_level"),
+    (col_808(4), 31.0, KNOB_808_WHITE, "mt_tuning"),
+    (col_808(5), 9.0, KNOB_808_RED, "ht_level"),
+    (col_808(5), 31.0, KNOB_808_WHITE, "ht_tuning"),
+    (col_808(6), 9.0, KNOB_808_RED, "rs_level"),
+    (col_808(7), 9.0, KNOB_808_RED, "cp_level"),
+    (col_808(8), 9.0, KNOB_808_RED, "cb_level"),
+    (col_808(9), 9.0, KNOB_808_RED, "cy_level"),
+    (col_808(9), 31.0, KNOB_808_WHITE, "cy_tone"),
+    (col_808(9), 54.0, KNOB_808_WHITE, "cy_decay"),
+    (col_808(10), 9.0, KNOB_808_RED, "oh_level"),
+    (col_808(10), 54.0, KNOB_808_WHITE, "oh_decay"),
+    (col_808(11), 9.0, KNOB_808_RED, "ch_level"),
 ];
 
 fn tr808(b: &mut Builder) {
@@ -356,18 +356,23 @@ fn tr808(b: &mut Builder) {
     for (i, &(x, y, design, id)) in KNOBS_808.iter().enumerate() {
         b.knob(id, design, x, y, 0.35 + 0.03 * (i % 12) as f32);
     }
-    for (i, x) in [81.0, 103.0, 125.0, 146.0, 169.0].into_iter().enumerate() {
+    for i in 0..5 {
         b.part(
             &format!("slot{}_switch", i + 3),
             "vswitch",
             "switch_808_1",
-            x,
+            // the 11 px switch centered in its column
+            col_808(i + 3) + 1.0,
             55.0,
         );
     }
-    let (x, y, _, _) = MOD_VIEW_808;
-    b.part("mod_view", "modview", "mod_view", x, y);
-    b.part("select_bd", "area", "sel_22x14", 32.0, 71.0);
+    b.part(
+        "select_bd",
+        "area",
+        "sel_29x14",
+        CELL_X0_808 + PITCH_808,
+        71.0,
+    );
     let colors = ["red", "orange", "yellow", "white"];
     for i in 0..16 {
         let on = i % 4 == 0;
@@ -379,8 +384,8 @@ fn tr808(b: &mut Builder) {
                 colors[i / 4],
                 if on { "on" } else { "off" }
             ),
-            // centered under the legend row (10..274)
-            14.0 + 16.0 * i as f32,
+            // centered under the legend row (9..357)
+            15.0 + 21.0 * i as f32,
             91.0,
         );
     }
