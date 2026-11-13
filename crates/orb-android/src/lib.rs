@@ -37,13 +37,13 @@ fn set_folders(app: &AndroidApp) -> Option<PathBuf> {
     Some(home)
 }
 
-/// Writes the preloaded songs that are not in `dir` yet (a song the user deleted comes back;
-/// one the user changed stays as it is).
-fn install_songs(dir: &Path) {
+/// Writes the preloaded songs (or mods) that are not in `dir` yet (a file the user deleted
+/// comes back; one the user changed stays as it is).
+fn install_files(dir: &Path, files: &[(&str, &[u8])]) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
-    for (name, data) in songs::SONGS {
+    for (name, data) in files {
         let file = dir.join(name);
         if !file.exists() {
             let _ = std::fs::write(file, data);
@@ -53,9 +53,15 @@ fn install_songs(dir: &Path) {
 
 #[unsafe(no_mangle)]
 fn android_main(android_app: AndroidApp) {
-    let songs_dir = set_folders(&android_app).map(|h| h.join("Songs"));
+    let home = set_folders(&android_app);
+    let songs_dir = home.as_ref().map(|h| h.join("Songs"));
     if let Some(dir) = &songs_dir {
-        install_songs(dir);
+        install_files(dir, songs::SONGS);
+    }
+    // Android has none of the desktop's default mod places: the preloaded songs' mods go here
+    let mods_dir = home.as_ref().map(|h| h.join("Mods"));
+    if let Some(dir) = &mods_dir {
+        install_files(dir, songs::MODS);
     }
     orb_ui::crash::install(orb_ui::about::VERSION);
 
@@ -103,6 +109,9 @@ fn android_main(android_app: AndroidApp) {
             orb_ui::theme::set(orb_ui::theme::by_name(&app.settings.theme).unwrap_or(0));
             if app.settings.songs_dir.is_none() {
                 app.settings.songs_dir = songs_dir;
+            }
+            if app.settings.mods_dir.is_none() {
+                app.settings.mods_dir = mods_dir;
             }
             app.action(|app| {
                 app.start(startup);

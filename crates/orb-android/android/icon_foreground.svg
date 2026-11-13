@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <!-- Android adaptive icon, foreground layer: 108 units, the launcher's mask keeps the
+       circle of radius 33 around the center, so everything stays inside it. The art is the
+       desktop icon's (assets/ui/app_icon.svg): the 303's square wave over four step buttons. -->
+  <path d="M29.5 53.2 L41.5 35.2 V53.2 H49 V35.2 H61 V53.2 H78.5" fill="none" stroke="#00000055"
+        stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M29.5 52 L41.5 34 V52 H49 V34 H61 V52 H78.5" fill="none" stroke="#f08a24"
+        stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="29.5" y="61.2" width="10.6" height="11" rx="2.6" fill="#00000055"/>
+  <rect x="29.5" y="60" width="10.6" height="11" rx="2.6" fill="#e2413b"/>
+  <rect x="42.3" y="61.2" width="10.6" height="11" rx="2.6" fill="#00000055"/>
+  <rect x="42.3" y="60" width="10.6" height="11" rx="2.6" fill="#f08a24"/>
+  <rect x="55.1" y="61.2" width="10.6" height="11" rx="2.6" fill="#00000055"/>
+  <rect x="55.1" y="60" width="10.6" height="11" rx="2.6" fill="#f2c531"/>
+  <rect x="67.9" y="61.2" width="10.6" height="11" rx="2.6" fill="#00000055"/>
+  <rect x="67.9" y="60" width="10.6" height="11" rx="2.6" fill="#fbfbf8"/>
+</svg>

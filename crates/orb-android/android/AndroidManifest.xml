@@ -4,6 +4,7 @@
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <application
         android:label="Afterbirth KM41"
+        android:icon="@mipmap/ic_launcher"
         android:hasCode="false"
         android:extractNativeLibs="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">

@@ -96,8 +96,33 @@ fn main() -> ExitCode {
             println!("{} ({} bytes)", out.display(), bytes.len());
             ExitCode::SUCCESS
         }
+        "android-icon" => {
+            // The Android launcher icon: the adaptive icon's two 108 dp layers
+            // (crates/orb-android/android/icon_*.svg) as PNGs in the res folder's mipmap
+            // folders, which scripts/android-apk.sh compiles into the APK.
+            let android = Path::new(env!("CARGO_MANIFEST_DIR")).join("../orb-android/android");
+            let res = explicit_dir.unwrap_or_else(|| android.join("res"));
+            for layer in ["foreground", "background"] {
+                let svg = fs::read_to_string(android.join(format!("icon_{layer}.svg")))
+                    .expect("icon svg");
+                for (density, size) in [
+                    ("mdpi", 108),
+                    ("hdpi", 162),
+                    ("xhdpi", 216),
+                    ("xxhdpi", 324),
+                    ("xxxhdpi", 432),
+                ] {
+                    let dir = res.join(format!("mipmap-{density}"));
+                    fs::create_dir_all(&dir).unwrap();
+                    let path = dir.join(format!("ic_launcher_{layer}.png"));
+                    render_size(&svg, size).expect("render").save_png(&path).unwrap();
+                    println!("{} ({size}x{size})", path.display());
+                }
+            }
+            ExitCode::SUCCESS
+        }
         _ => {
-            eprintln!("usage: ui-art gen|check [DIR] | iconset DIR | ico [FILE]");
+            eprintln!("usage: ui-art gen|check [DIR] | iconset DIR | ico [FILE] | android-icon [RES]");
             ExitCode::from(2)
         }
     }

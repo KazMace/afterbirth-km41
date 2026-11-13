@@ -160,8 +160,12 @@ pub struct App {
     /// panned by dragging its background; a double tap on the background switches between
     /// that and the whole panel.
     pub pan_zoom: bool,
-    /// The user's choice of the zoomed view; `None` follows the screen's size.
-    pub(crate) zoom: Option<bool>,
+    /// The user's zoom, in times the whole panel's size (1 = whole panel); `None` follows the
+    /// screen's size.
+    pub(crate) zoom: Option<f32>,
+    /// Two fingers are pinching (or were, and a finger is still down): the controls take no
+    /// touches, so a pinch over a knob does not turn it.
+    pub(crate) pinching: bool,
     /// The zoomed view's top left corner, in panel pixels.
     pub(crate) pan: Vec2,
     pub(crate) prompt: Option<Then>,
@@ -236,6 +240,7 @@ impl App {
             menu: false,
             pan_zoom: false,
             zoom: None,
+            pinching: false,
             pan: Vec2::ZERO,
             prompt: None,
             after_save: None,
@@ -811,42 +816,82 @@ impl App {
     }
 
     /// A click anywhere inside a row gives the row the focus (`sub_42ADBB`).
-    /// Where the panel is drawn in `avail`: fitted whole, or (`pan_zoom`, on a screen where the
-    /// whole panel would be small) at least as wide as the area and panned by dragging the
-    /// background. The background is registered before the controls, which so keep their own
-    /// presses and drags.
+    /// Where the panel is drawn in `avail`: fitted whole, or (`pan_zoom`) larger, panned by
+    /// dragging the background. Two fingers pinch the zoom (between the whole panel and
+    /// `ZOOM_MAX` times it) and move the view; a double tap on the background goes back to the
+    /// whole panel, or from it to the zoomed view. A screen where the whole panel would be
+    /// small starts zoomed. The background is registered before the controls, which so keep
+    /// their own presses and drags.
     fn view(&mut self, ui: &mut Ui, avail: Rect) -> View {
         /// The whole panel below this scale is too small for fingers: zoom by default.
         const ZOOM_BELOW: f32 = 1.0;
         /// The zoomed view's smallest scale (points per panel pixel).
         const ZOOM_MIN: f32 = 1.3;
+        /// The largest pinch, in times the whole panel.
+        const ZOOM_MAX: f32 = 4.0;
         let ppp = ui.ctx().pixels_per_point();
         let fit = View::fit(avail, ppp);
         if !self.pan_zoom {
             return fit;
         }
         let bg = ui.interact(avail, egui::Id::unique("panel_pan"), Sense::click_and_drag());
+        let (touch, any_touches) = ui.input(|i| (i.multi_touch(), i.any_touches()));
+        self.pinching = touch.is_some() || (self.pinching && any_touches);
         // in the screen's own points: a zoom factor (larger menus) must not change the choice
         let auto = fit.scale * ui.ctx().zoom_factor() < ZOOM_BELOW;
-        if bg.double_clicked() {
-            self.zoom = Some(!self.zoom.unwrap_or(auto));
+        // the double tap's zoomed view: at least as wide as the area
+        let zoomed = (avail.width() / PANEL_W).max(ZOOM_MIN).max(fit.scale) / fit.scale;
+        let zoomed = if zoomed > 1.01 { zoomed } else { 2.0 };
+        let old = self.zoom.unwrap_or(if auto { zoomed } else { 1.0 });
+
+        let size = Vec2::new(PANEL_W, PANEL_H);
+        // a side that fits is centered (its pan is 0)
+        let slack = |s: f32| ((avail.size() - size * s) / 2.0).max(Vec2::ZERO);
+        let old_scale = fit.scale * old;
+        let old_origin = avail.min + slack(old_scale) - self.pan * old_scale;
+
+        let mut times = old;
+        let mut anchor = None;
+        if let Some(t) = &touch {
+            times = (old * t.zoom_delta).clamp(1.0, ZOOM_MAX.max(zoomed));
+            anchor = Some(t.center_pos);
+        } else if bg.double_clicked() {
+            times = if old > 1.01 { 1.0 } else { zoomed };
+            anchor = bg.interact_pointer_pos();
         }
-        if !self.zoom.unwrap_or(auto) {
+        if times != old {
+            self.zoom = Some(times);
+        }
+        if times <= 1.0 {
+            self.pan = Vec2::ZERO;
             return fit;
         }
-        let scale = (avail.width() / PANEL_W).max(ZOOM_MIN).max(fit.scale);
-        if bg.dragged() {
+        let scale = fit.scale * times;
+        if let Some(a) = anchor {
+            // the panel point under the fingers (or the tap) stays under them
+            let q = (a - old_origin) / old_scale;
+            self.pan = (avail.min + slack(scale) - (a - q * scale)) / scale;
+        }
+        if let Some(t) = &touch {
+            self.pan -= t.translation_delta / scale;
+        } else if bg.dragged() && !self.pinching {
             self.pan -= bg.drag_delta() / scale;
         }
-        let size = Vec2::new(PANEL_W, PANEL_H);
         self.pan = self
             .pan
             .clamp(Vec2::ZERO, (size - avail.size() / scale).max(Vec2::ZERO));
-        // a side that fits is centered (its pan is 0)
-        let slack = ((avail.size() - size * scale) / 2.0).max(Vec2::ZERO);
         View {
-            origin: (avail.min + slack - self.pan * scale).round_to_pixels(ppp),
+            origin: (avail.min + slack(scale) - self.pan * scale).round_to_pixels(ppp),
             scale,
+        }
+    }
+
+    /// How a control senses the pointer: not at all during a pinch.
+    fn control_sense(&self) -> Sense {
+        if self.pinching {
+            Sense::hover()
+        } else {
+            Sense::click_and_drag()
         }
     }
 
@@ -957,7 +1002,7 @@ impl App {
         ui.interact(
             rect,
             egui::Id::unique(("hit", &c.kind, &c.id)),
-            Sense::click_and_drag(),
+            self.control_sense(),
         )
     }
 
@@ -1091,7 +1136,7 @@ impl App {
             let r = ui.interact(
                 rect,
                 egui::Id::unique(("hit", name)),
-                Sense::click_and_drag(),
+                self.control_sense(),
             );
             let gid = egui::Id::unique(("gesture", name));
             let mut g: Gesture = ui.data(|d| d.get_temp(gid)).unwrap_or_default();
@@ -1165,7 +1210,7 @@ impl App {
             let r = ui.interact(
                 rect,
                 egui::Id::unique(("hit", name)),
-                Sense::click_and_drag(),
+                self.control_sense(),
             );
             if !r.is_pointer_button_down_on() {
                 continue;

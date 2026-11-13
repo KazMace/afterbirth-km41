@@ -75,3 +75,12 @@ pub const SONGS: &[(&str, &[u8])] = &[
         include_bytes!("../../../tests/songs/shipped/Transfusion.rbs"),
     ),
 ];
+
+/// The mods the preloaded songs use (MSM2: 4 songs, PBE2: 3, Metallicon: 1), from the
+/// collection at https://github.com/pingw33n/rb-mods, written to the Mods folder at the first
+/// start.
+pub const MODS: &[(&str, &[u8])] = &[
+    ("MSM2.rbm", include_bytes!("../mods/MSM2.rbm")),
+    ("PBE2.rbm", include_bytes!("../mods/PBE2.rbm")),
+    ("Metallicon.rbm", include_bytes!("../mods/Metallicon.rbm")),
+];

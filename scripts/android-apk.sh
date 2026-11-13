@@ -20,8 +20,10 @@ rm -rf "$OUT/stage" && mkdir -p "$OUT/stage/lib/arm64-v8a"
 "$NDK_BIN/llvm-strip" --strip-unneeded -o "$OUT/stage/lib/arm64-v8a/liborb_android.so" \
     "target/$TARGET/release/liborb_android.so"
 
+# the launcher icon (crates/orb-android/android/res, rendered by `ui-art android-icon`)
+"$BT/aapt2" compile --dir crates/orb-android/android/res -o "$OUT/stage/res.zip"
 "$BT/aapt2" link -o "$OUT/stage/base.apk" -I "$JAR" \
-    --manifest crates/orb-android/android/AndroidManifest.xml \
+    --manifest crates/orb-android/android/AndroidManifest.xml "$OUT/stage/res.zip" \
     --min-sdk-version 26 --target-sdk-version 35 \
     --version-code 1 --version-name "$VERSION"
 (cd "$OUT/stage" && zip -q -r base.apk lib)
