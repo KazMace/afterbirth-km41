@@ -1,11 +1,11 @@
 ---
 id: TASK-325
 title: 'GoatCounter: the web app on openrb338-web, the landing page on openrb338'
-status: To Do
+status: Done
 assignee:
   - '@agent-worker'
 created_date: '2026-11-27T15:27:00Z'
-updated_date: '2026-11-27T16:15:00Z'
+updated_date: '2026-11-28T18:16:00Z'
 labels:
   - ui
   - docs
@@ -36,7 +36,7 @@ What to do:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The web app's page sends a page view to openrb338-web.goatcounter.com and still loads and plays (checked in a browser, the request seen in the network panel)
+- [x] #1 The web app's page sends a page view to openrb338-web.goatcounter.com and still loads and plays (checked in a browser, the request seen in the network panel)
 - [x] #2 The landing page counts to openrb338.goatcounter.com; tools/build_site_test.py passes
 - [x] #3 docs/building.md and docs/web.md name both dashboards
 <!-- AC:END -->
@@ -55,6 +55,8 @@ Branch: worktree-agent-a3539f389cb424d72
 Browser check (Chrome, own tab, http://localhost:8351/OpenRB-338/web/, built with scripts/build-web.sh --serve 8351): the page loaded, the loading screen went away and the panel drew (title OpenRB-338 - Untitled); clicking Play raised no error. Network panel: GET https://gc.zgo.at/count.js was issued but failed net::ERR_BLOCKED_BY_CLIENT (an extension/content blocker in this Chrome), so the count request itself never fired; the app was unaffected by the failed script. The request to openrb338-web is therefore not seen end to end; the snippet is the same form as the landing page's. python3 tools/build_site_test.py: OK. No Rust changed, cargo test not run. Server stopped, tab closed.
 
 Correction after review: AC 1 is not met. Seen: gc.zgo.at/count.js was requested and blocked by a content blocker (net::ERR_BLOCKED_BY_CLIENT); the app loaded and Play raised no error, the app unaffected. The count request to openrb338-web.goatcounter.com was NOT seen. The supervisor checks the count request on the deployed page after the next Pages run.
+
+2026-11-28: the user checked the live site (Pages run 46170474183, main at 0438f7f): both counters work, the web app counting to openrb338-web and the landing page to openrb338. The user's words: "325 counters work".
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
