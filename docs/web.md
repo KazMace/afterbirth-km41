@@ -290,7 +290,10 @@ no settings switch.
 The API needs a secure context: https, which GitHub Pages is, or localhost. Over http on a LAN
 address `navigator.wakeLock` is missing, and so is `AudioContext.audioWorklet`, which is also
 secure-context-only, so the page cannot play there at all. Safari has the API from iOS 16.4
-(Home Screen web apps from 18.4). Without the API, or when a request is refused, nothing changes
+(Home Screen web apps from 18.4). On the iPhone the lock holds in Safari and Brave, but not in an
+in-app browser (opened from the Gmail app or Telegram): there the screen still locks (the user's
+check, task-330, 2026-11-28; whether the API is missing there or refused is not known [G]). The
+song itself plays and recovers there as in Safari. Without the API, or when a request is refused, nothing changes
 but one console line (`orb: no Screen Wake Lock API here ...` or `... was refused: ...`).
 
 ### 4.3 The Media Session (task-329)

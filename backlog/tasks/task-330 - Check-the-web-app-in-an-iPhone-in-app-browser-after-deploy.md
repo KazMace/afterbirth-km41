@@ -1,11 +1,11 @@
 ---
 id: TASK-330
 title: Check the web app in an iPhone in-app browser after deploy
-status: To Do
+status: Done
 assignee:
   - '@pingw33n'
 created_date: '2026-11-28T17:03:00Z'
-updated_date: '2026-11-28T17:14:00Z'
+updated_date: '2026-11-28T18:13:00Z'
 labels:
   - ui
 milestone: m-6
@@ -38,6 +38,22 @@ Expected, not a defect: Control Center shows no OpenRB-338 player on iOS (Web Au
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 On the deployed site, opened from the Gmail app or Telegram Saved Messages in the in-app browser: after Play and closing the view the audio stops; reopening shows the song stopped with no tap and the next tap plays; other in-app browsers make no OpenRB-338 sound afterwards
-- [ ] #2 On the live site, connecting and then disconnecting Bluetooth headphones while the song plays moves the audio and it keeps playing
+- [x] #1 On the deployed site, opened from the Gmail app or Telegram Saved Messages in the in-app browser: after Play and closing the view the audio stops; reopening shows the song stopped with no tap and the next tap plays; other in-app browsers make no OpenRB-338 sound afterwards
+- [x] #2 On the live site, connecting and then disconnecting Bluetooth headphones while the song plays moves the audio and it keeps playing
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-28, the user's check on the live site (Pages run 46170474183, main at 0438f7f), on their iPhone:
+- In-app browser: works (play, close the view, the audio stops; reopening shows it stopped; no stray sound in other in-app browsers).
+- The screen wake lock does not hold in the in-app browser; it holds in Safari and Brave. Recorded in docs/web.md 4.2 as a platform limit; the cause (API missing or refused there) is not known.
+- Bluetooth: works (the earlier silence was the user's receiver, not the app).
+The user's words: "it works. embedded browser doesn't seem to respect wake hold, but it works fine in brave and safari. Bluetooth works fine too"
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The user checked task-329 on the live site on their iPhone (2026-11-28): the in-app browser (Gmail/Telegram) stops and recovers as specified, and Bluetooth headphones work. The screen wake lock does not hold in the in-app browser (it does in Safari and Brave); docs/web.md 4.2 records it. No code change.
+<!-- SECTION:FINAL_SUMMARY:END -->
