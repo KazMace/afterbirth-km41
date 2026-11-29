@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@pingw33n'
 created_date: '2026-11-16T07:46:00Z'
-updated_date: '2026-11-16T16:02:00Z'
+updated_date: '2026-11-29T09:54:00Z'
 labels:
   - decision
   - ui
@@ -44,6 +44,12 @@ Recommendation: 3 and 8 first (small, follow directly from the note mapping); 6 
 - [x] #1 Each of the ten items has an outcome (do now in m-7, later, or never) with the date in the final summary
 - [x] #2 Each item to do has its implementation task created with labels, milestone and dependencies
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-29: item 6 (Plugin MIDI output) is taken up after the release, at the user's word: the decision is task-331 and the implementation task-332.
+<!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
