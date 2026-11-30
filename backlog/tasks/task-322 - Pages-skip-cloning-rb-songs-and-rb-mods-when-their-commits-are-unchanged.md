@@ -1,11 +1,11 @@
 ---
 id: TASK-322
 title: 'Pages: skip cloning rb-songs and rb-mods when their commits are unchanged'
-status: To Do
+status: Done
 assignee:
   - '@agent-worker'
 created_date: '2026-11-27T14:25:00Z'
-updated_date: '2026-11-27T18:33:00Z'
+updated_date: '2026-11-30T07:12:00Z'
 labels:
   - tools
   - cli
@@ -39,7 +39,7 @@ What to build:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A Pages run with both collections unchanged since a previous run clones neither (the run log shows both parts from the cache); with only one changed, only that one is cloned; links to both runs are in the notes
+- [x] #1 A Pages run with both collections unchanged since a previous run clones neither (the run log shows both parts from the cache); with only one changed, only that one is cloned; links to both runs are in the notes
 - [x] #2 The combined index.json equals a full orb web-index run over the same commits byte for byte (a test on the fixture; and checked on the real collections, the command in the notes)
 - [x] #3 A change to the index format or the web-index code changes the cache keys (documented and visible in the workflow)
 - [x] #4 docs/building.md describes the caching and the 7-day eviction
@@ -110,10 +110,15 @@ Post-merge runs (supervisor, 2026-11-27):
 - Pages 46049486149 on eb657ee: success; both keys missed, "rb-songs a5985e2…: cloned, part made", "rb-mods bfbd8c9…: cloned, part made"; deployed.
 - Pages 46050058200 on eb657ee, no collection push between: success; "Cache restored from key" for both, "part from the cache, not cloned" for both, build 1 min 51 s against 3 min 54 s; deployed. Live web/index.json: rb-songs a5985e2, rb-mods bfbd8c9, 5830 songs, 326 mods.
 - Still open for AC 1: a run after a push to only one collection (only that one clones). Waits for the user's next push to rb-songs or rb-mods.
+
+2026-11-30, criterion 1 checked:
+- Both parts unchanged: https://github.com/pingw33n/OpenRB-338/actions/runs/46050058200 (2026-11-27) took both from the cache and cloned neither.
+- Only rb-mods changed: https://github.com/pingw33n/OpenRB-338/actions/runs/46371507295 (2026-11-30, main at 3cfba22; rb-songs still a5985e2bf8, rb-mods 070eda6f98). "Part of rb-songs from the cache" restored web-index-songs-5f7f3071...-a5985e2b..., "Part of rb-songs from a clone" was skipped, and the mods key missed, so rb-mods was cloned and its part saved. The build job took 2m27s.
+- The run before it, 46170474183 (2026-11-28), missed both parts because 0438f7f's Cargo.lock change (task-328's eframe glow) changed the code hash in both keys, as criterion 3 intends.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-The Pages build caches the part of each collection (rb-songs, rb-mods) under its git ls-remote commit and a hash of the web-index code and what it reads, and clones a collection only on a cache miss. orb web-index gained --write-songs-part / --write-mods-part and --songs-part / --mods-part; the combine computes mod_variants and a full run uses the same code, so index.json is byte-identical: fixture test parts_combine_to_the_full_index, and on the real collections (rb-songs a5985e2, rb-mods bfbd8c9) 930,917 bytes, sha256 f62e78ea21b163cb52483765e8154cd884f55d677984697e18db02163da30ec3, cmp-equal. scripts/clone-collection.sh fetches a collection at the asked commit; actions/cache is pinned by SHA (v6.1.0). The cache keys hash webindex.rs, info.rs, mods.rs, render.rs, fs.rs, lib.rs of orb-cli, orb-engine/src, rbs/src, rbm/src and Cargo.lock. Docs: docs/building.md (cache, keys, 7-day eviction), docs/web.md 8.4. cargo test --workspace, clippy, nightly fmt, actionlint and shellcheck pass. AC 2, 3 and 4 are checked; AC 1 (two real Pages runs, steps in the notes) is left for the supervisor after the merge, and the task stays To Do until then. Branch worktree-agent-a3d965695852e61be.
+The Pages workflow caches each collection's web-index part under a key of the collection's commit and the code that makes the part. A run with both collections unchanged clones neither (46050058200), and a run with only rb-mods changed clones only rb-mods (46371507295). The combined index equals a full run byte for byte, and docs/building.md describes the caching and the 7-day eviction. Merged as be023c8, with the post-merge fix eb657ee.
 <!-- SECTION:FINAL_SUMMARY:END -->
