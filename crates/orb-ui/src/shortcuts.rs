@@ -11,7 +11,7 @@ pub const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 /// nothing.
 pub const OPEN_COLLECTION: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::O);
-/// File > Open from Collection (Random) of the web page (task-326); natively it is taken and
+/// File > Open Random from Collection of the web page (task-326); natively it is taken and
 /// does nothing. Not Cmd/Ctrl+Alt+O: Option types a character on macOS and Ctrl+Alt is AltGr on
 /// Windows and Linux layouts (docs/web.md section 9.4).
 pub const OPEN_RANDOM: KeyboardShortcut =
@@ -19,6 +19,10 @@ pub const OPEN_RANDOM: KeyboardShortcut =
 pub const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 /// File > Info.
 pub const INFO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
+/// Mods > Info (task-336): Shift makes it its own key, [`consume`] does not take it for
+/// [`INFO`] (docs/web.md section 9.3.1).
+pub const MODS_INFO: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::I);
 /// Edit > Undo.
 pub const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 /// Edit > Cut, Copy and Paste Pattern, for their text only: the keys arrive as egui's Cut, Copy
@@ -105,6 +109,12 @@ mod tests {
     fn open_random_is_shift_y() {
         assert_eq!(text_for(&OPEN_RANDOM, true), "Shift+Cmd+Y");
         assert_eq!(text_for(&OPEN_RANDOM, false), "Ctrl+Shift+Y");
+    }
+
+    #[test]
+    fn mods_info_is_shift_i() {
+        assert_eq!(text_for(&MODS_INFO, true), "Shift+Cmd+I");
+        assert_eq!(text_for(&MODS_INFO, false), "Ctrl+Shift+I");
     }
 
     #[test]

@@ -4196,7 +4196,6 @@ fn a_shifted_shortcut_does_not_run_its_unshifted_twin() {
     for k in [
         egui::Key::N,
         egui::Key::S,
-        egui::Key::I,
         egui::Key::Z,
         egui::Key::D,
         egui::Key::F,
@@ -4231,7 +4230,7 @@ fn a_shifted_shortcut_does_not_run_its_unshifted_twin() {
 }
 
 /// task-326: Alt is exact like Shift (Cmd+Alt+O is not Cmd+O), Cmd+Shift+Y is the web's
-/// File > Open from Collection (Random) and does nothing natively, and the web's page title
+/// File > Open Random from Collection and does nothing natively, and the web's page title
 /// puts the song first while the native window's does not.
 #[test]
 fn alt_is_exact_and_the_page_title_has_the_song_first() {
@@ -4269,4 +4268,36 @@ fn alt_is_exact_and_the_page_title_has_the_song_first() {
     h.app.doc.modified = true;
     assert_eq!(h.app.page_title_text(), format!("{name}* - OpenRB-338"));
     assert_eq!(h.app.title_text(), format!("OpenRB-338 - {name} *"));
+}
+
+/// task-336: Cmd+Shift+I opens Mods > Info only (it needs no song), Cmd+I File > Info only.
+#[test]
+fn cmd_shift_i_is_mods_info_and_cmd_i_is_file_info() {
+    let key = |modifiers| Event::Key {
+        key: egui::Key::I,
+        physical_key: Some(egui::Key::I),
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    let song = root().join("tests/songs/diag/songs/303_saw_lowcut.rbs");
+    let mut h = Harness::with_menu();
+    h.open(&song);
+    h.frame(vec![]);
+    let shifted = Modifiers::COMMAND | Modifiers::SHIFT;
+    h.frame(vec![Event::ModifiersChanged(shifted), key(shifted)]);
+    h.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    assert!(h.app.mod_info_is_open(), "Cmd+Shift+I is Mods > Info");
+    assert!(!h.app.info_is_open(), "Cmd+Shift+I is not File > Info");
+
+    let mut h = Harness::with_menu();
+    h.open(&song);
+    h.frame(vec![]);
+    h.frame(vec![
+        Event::ModifiersChanged(Modifiers::COMMAND),
+        key(Modifiers::COMMAND),
+    ]);
+    h.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    assert!(h.app.info_is_open(), "Cmd+I is File > Info");
+    assert!(!h.app.mod_info_is_open(), "Cmd+I is not Mods > Info");
 }

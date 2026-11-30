@@ -362,7 +362,7 @@ impl Index {
         self.mods.iter().find(|m| m.file.path == path)
     }
 
-    /// File > Open from Collection (Random): one song chosen uniformly among those that
+    /// File > Open Random from Collection: one song chosen uniformly among those that
     /// [`Song::can_open`], not `current` (a song's path in the repository, the one open) unless
     /// it is the only one. `r` is a random number in `[0, 1)`; none when no song can open.
     pub fn random_song(

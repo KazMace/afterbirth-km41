@@ -1340,7 +1340,7 @@ the window, `App::menu`; the headless panel tests run without it) and the comman
 | File | New (Ctrl+N, Cmd+N on macOS) | the state of a start without a song argument: the empty Untitled song on the standard mod, unmodified, stopped, the panel at its start values; the startup sound follows the preference (18.1); the settings are kept; playback stops (`Link::load_new`); with unsaved changes the prompt first (task-091; the original's File New opens a template song, section 12) |
 | File | Open... (Ctrl+O, Cmd+O on macOS) | the browser for a song; with unsaved changes the prompt first |
 | File | Open from Collection... (Ctrl+Shift+O, Cmd+Shift+O on macOS) | the web page only (section 26): the in-app browser on the song collection; the key does nothing natively, and Ctrl/Cmd+O stays Open |
-| File | Open from Collection (Random) (Ctrl+Shift+Y, Cmd+Shift+Y on macOS) | the web page only (section 26): a random song of the song collection that can open; the key does nothing natively |
+| File | Open Random from Collection (Ctrl+Shift+Y, Cmd+Shift+Y on macOS) | the web page only (section 26): a random song of the song collection that can open; the key does nothing natively |
 | File | Save (Ctrl+S, Cmd+S on macOS) | writes the song's file; a song with none goes to Save As |
 | File | Save As... | the browser for a `.rbs`; the file becomes the song's file |
 | File | Info... (Ctrl+I, Cmd+I on macOS) | opens the Song Information window below, or brings it to the front when it is open (`App::show_info`); disabled without a song, and the key does nothing then (task-310). The key is taken before the panel keys, so the plain I of the pattern-select keys is not triggered by it, and it works while a text field of the window has the focus, as Ctrl/Cmd+O does. A plugin's Info... item stays enabled and has no shortcut text (section 20) |
@@ -1359,7 +1359,7 @@ the window, `App::menu`; the headless panel tests run without it) and the comman
 | Mods | Standard ReBirth, a mod per file, Choose File... | the song's kit, checked (below) |
 | Mods | Refresh List | reads the Mods folder again (the list cache, below; task-101); directly after "Choose File..." with a separator after it, so the two form one group (task-118); the status line then says "Mod list refreshed: N mods in <folder> (+a, -b)" (what changed against the previous list, by file), a read error of the folder goes to the error message box (section 18.0) |
 | Mods | Demo Song | opens the `Demo.rbs` of the current song's mod (below); enabled only when that mod file has one, so never for "Standard ReBirth" (task-094) |
-| Mods | Info... | a centered, closable window (Escape closes it) with the splash of the kit that plays at its 2000-era physical size, the mod's INFO facts and the file's (task-106; below) |
+| Mods | Info... (Ctrl+Shift+I, Cmd+Shift+I on macOS; task-336; reaches the web page in Chrome on Windows; other browsers are not checked and may open their developer tools on Ctrl+Shift+I, docs/web.md 9.3.1) | a centered, closable window (Escape closes it) with the splash of the kit that plays at its 2000-era physical size, the mod's INFO facts and the file's (task-106; below) |
 | Options | Vintage ReBirth Synth Sound | the song's sound model (the original has it in the Edit menu) |
 | Options | Play Mod Startup Sound | `Settings::startup_sound`, saved to the settings file at once (a save error goes to the error message box); the original has it in Edit > Preferences (task-086, task-089); the logo click plays the sound whatever it is |
 | Options | Audio Output... | the window of Audio Output (below, task-191); the standalone app only: a plugin's audio is the host's, so its Options menu has no such item |
@@ -2775,7 +2775,7 @@ the keyboard are the standalone app's. What differs:
     Shift while Shift is held, because egui's logical matching ignores an extra Shift (Cmd+Shift+O
     ran Open, natively and on the web, before task-324). Alt is exact too (task-326); Option/Alt are left to text and to the
     browser's menus.
-  - **File > Open from Collection (Random) (Ctrl+Shift+Y, Cmd+Shift+Y on macOS; task-326)**
+  - **File > Open Random from Collection (Ctrl+Shift+Y, Cmd+Shift+Y on macOS; task-326)**
     opens a random song of the collection that can open (no read error in the index and a mod
     that resolves: the built-in kit, a collection mod, or the picked mods folder's), not the
     open one, as File > Open from Collection... does (the unsaved prompt first). Not

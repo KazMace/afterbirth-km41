@@ -301,10 +301,11 @@ pub fn groups(is_mac: bool) -> Vec<Group> {
                 menu_row(
                     is_mac,
                     &shortcuts::OPEN_RANDOM,
-                    "File > Open from Collection (Random)",
+                    "File > Open Random from Collection",
                 ),
                 menu_row(is_mac, &shortcuts::SAVE, "File > Save"),
                 menu_row(is_mac, &shortcuts::INFO, "File > Info..."),
+                menu_row(is_mac, &shortcuts::MODS_INFO, "Mods > Info..."),
                 menu_row(is_mac, &shortcuts::UNDO, "Edit > Undo"),
                 menu_row(is_mac, &shortcuts::CUT, "Edit > Cut Pattern"),
                 menu_row(is_mac, &shortcuts::COPY, "Edit > Copy Pattern"),
@@ -775,8 +776,14 @@ mod tests {
                 .collect()
         };
         let keys = ["N", "O", "S", "I", "Z", "X", "C", "V", "D", "F", "G"];
-        assert_eq!(text(true), keys.map(|k| format!("Cmd+{k}")));
-        assert_eq!(text(false), keys.map(|k| format!("Ctrl+{k}")));
+        // Mods > Info (task-336) is the one shifted row here, after File > Info
+        let want = |cmd: &str, shifted: &str| -> Vec<String> {
+            let mut v: Vec<String> = keys.iter().map(|k| format!("{cmd}+{k}")).collect();
+            v.insert(4, shifted.to_string());
+            v
+        };
+        assert_eq!(text(true), want("Cmd", "Shift+Cmd+I"));
+        assert_eq!(text(false), want("Ctrl", "Ctrl+Shift+I"));
     }
 
     /// The user's cuts of 2026-11-22 (task-284): the groups, rows and notes they removed stay

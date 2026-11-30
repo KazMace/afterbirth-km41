@@ -112,7 +112,7 @@ pub enum Cmd {
     /// File > Open from Collection... of the web (task-174): the in-app browser on the rb-songs
     /// collection. Nothing natively.
     OpenCollection,
-    /// File > Open from Collection (Random) of the web (task-326): a random song of the
+    /// File > Open Random from Collection of the web (task-326): a random song of the
     /// collection that can open.
     OpenRandom,
     /// Mods > Use Collection of the web (task-174, the user's review of 2026-11-27), a check item
@@ -2145,7 +2145,7 @@ impl App {
             if cfg!(target_arch = "wasm32")
                 && item(
                     ui,
-                    "Open from Collection (Random)",
+                    "Open Random from Collection",
                     key(&shortcuts::OPEN_RANDOM),
                 )
             {
@@ -2336,7 +2336,8 @@ impl App {
                 *cmd = Some(Cmd::DemoSong);
                 ui.close();
             }
-            if item(ui, "Info...", None) {
+            // Ctrl/Cmd+Shift+I (task-336)
+            if item(ui, "Info...", key(&shortcuts::MODS_INFO)) {
                 *cmd = Some(Cmd::ModInfo);
             }
         });

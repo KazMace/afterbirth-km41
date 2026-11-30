@@ -75,7 +75,7 @@ const progress = (text, fraction) => {
 // The app's Ctrl/Cmd shortcuts the browser would act on (eframe already keeps O and S, and the
 // copy, cut and paste keys are the browser's clipboard events). Ctrl/Cmd+N, W, T and Q stay
 // the browser's: a page cannot take them (docs/ui_spec.md section 26). Y is taken only with
-// Shift (File > Open from Collection (Random), which Firefox and Edge bind as Ctrl+Shift+Y):
+// Shift (File > Open Random from Collection, which Firefox and Edge bind as Ctrl+Shift+Y):
 // a plain Ctrl+Y (redo, history) stays the browser's.
 const KEYS = new Set(["d", "e", "f", "g", "i", "l", "z"]);
 window.addEventListener("keydown", (e) => {

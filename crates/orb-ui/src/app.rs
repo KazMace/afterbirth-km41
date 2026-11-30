@@ -1244,12 +1244,15 @@ impl App {
                 // key is taken and is not Open
                 self.command(Cmd::OpenCollection);
             } else if shortcuts::consume(ui, &shortcuts::OPEN_RANDOM) {
-                // the web's File > Open from Collection (Random) (task-326); natively nothing
+                // the web's File > Open Random from Collection (task-326); natively nothing
                 self.command(Cmd::OpenRandom);
             } else if shortcuts::consume(ui, &shortcuts::OPEN) {
                 self.command(Cmd::Open);
             } else if !self.is_plugin() && shortcuts::consume(ui, &shortcuts::SAVE) {
                 self.command(Cmd::Save);
+            } else if shortcuts::consume(ui, &shortcuts::MODS_INFO) {
+                // Mods > Info (task-336); it needs no song
+                self.show_mod_info();
             } else if shortcuts::consume(ui, &shortcuts::INFO) {
                 // File > Info (task-310); nothing without a song, as the item is disabled
                 if self.link.is_some() {

@@ -1940,7 +1940,7 @@ impl crate::app::App {
         }
     }
 
-    /// File > Open from Collection (Random) (task-326): a song chosen uniformly among those
+    /// File > Open Random from Collection (task-326): a song chosen uniformly among those
     /// the index says can open (no read error, a mod that resolves: the built-in kit, one of
     /// the collection, or, with a mods folder of the computer in use, one that folder has),
     /// not the open song, opened as the browser's choice is.

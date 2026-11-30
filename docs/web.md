@@ -865,6 +865,18 @@ Safari: not checked by an agent. The user then checked the page served from the 
 macOS .app built from it and approved (2026-11-27: "324 is good"); the per-browser detail was
 not reported, so no Firefox or Safari result is recorded here.
 
+### 9.3.1 Ctrl/Cmd+Shift+I (task-336)
+
+Mods > Info... has the shortcut Cmd+Shift+I (Ctrl+Shift+I elsewhere; `shortcuts::MODS_INFO`),
+and File > Info... stays Cmd+I (Ctrl+I). `shortcuts::consume` refuses a shortcut without Shift
+while Shift is held, so Cmd+I never opens the mod's window and Cmd+Shift+I never the song's; the
+app checks `MODS_INFO` first anyway. Unlike File > Info it needs no song. **Browsers:** Ctrl+Shift+I
+reaches the page in Chrome on Windows and opens Mods > Info there (the user's check, 2026-11-30).
+Other browsers are not checked and may bind it to their developer tools (Safari on macOS uses
+Cmd+Option+I). Brave (via the extension) on macOS: Cmd+Shift+I opens Mods > Info. The page's
+`preventDefault` (`index.html` KEYS, which holds `i`) is all it does to keep the key. No other
+key was picked. The plugin's editor has no keyboard at all, so it has no shortcut, as for the others.
+
 ## 9.4 Random song, links, title, icons and ?skin= (task-326)
 
 The user's requests of 2026-11-27 for the page. Code: `crates/orb-ui/src/web.rs` (the sections
@@ -877,7 +889,7 @@ The user's requests of 2026-11-27 for the page. Code: `crates/orb-ui/src/web.rs`
   `img/favicon-32.png` (32x32) and `img/apple-touch-icon.png`, relative to the page, so any
   sub-path works. `scripts/build-web.sh` copies the three files from `site/img/` into
   `dist/web/img/`; `favicon.ico` is gone.
-- **File > Open from Collection (Random)** (`Cmd::OpenRandom`, `App::web_open_random`; the former
+- **File > Open Random from Collection** (`Cmd::OpenRandom`, `App::web_open_random`; the former
   "Open Collection..." is now "Open from Collection..."). It picks uniformly among the songs
   `Song::can_open` accepts by what the index says, with no download: no read error, the hash
   and size present, and the mod resolves: the built-in kit (`mod_name` "Standard ReBirth"), or a

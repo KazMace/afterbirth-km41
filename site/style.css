@@ -124,6 +124,7 @@ code { padding: 1px 5px; border-radius: 3px; font-size: .9em; background: #00000
 .tab { display: inline-flex; align-items: center; }
 .tab .osi { margin-right: .55em; }
 /* on a button: what it is, and under it the file's format and size */
+.bi { flex: none; width: 1.6em; height: 1.6em; margin-left: -2px; }
 .bl { display: flex; flex-direction: column; line-height: 1.25; }
 .bs { font-weight: 500; font-size: .8rem; }
 .arch p { margin: 0; }
