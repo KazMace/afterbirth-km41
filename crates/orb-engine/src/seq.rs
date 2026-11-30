@@ -817,6 +817,13 @@ pub struct Sequencer {
     pub revision: u64,
     /// Not in the original: the merges that moved recorded events into the tracks.
     pub merges: u64,
+    /// Not in the original (task-347): the song stops where it would wrap at the loop end (the
+    /// web page's radio mode) instead of going on from the loop start. Off by default; not part
+    /// of the song.
+    pub stop_at_loop_end: bool,
+    /// Not in the original (task-347): the loop ends [`Sequencer::stop_at_loop_end`] stopped the
+    /// song at, counted.
+    pub loop_ends: u32,
     /// Not in the original: the merge's new nodes ([`MergeBuf`]).
     buf: MergeBuf,
 }
@@ -846,6 +853,8 @@ impl Default for Sequencer {
             },
             revision: 0,
             merges: 0,
+            stop_at_loop_end: false,
+            loop_ends: 0,
             buf: MergeBuf::default(),
         }
     }
@@ -944,6 +953,15 @@ impl Sequencer {
                     // loopEnd - 1 (`sub_1001F520`, 0x1001F0FD)
                     if self.globals.byte2 != 0 {
                         self.merge_all(le.wrapping_sub(1));
+                    }
+                    if self.stop_at_loop_end {
+                        // not in the original (task-347): the song ends here, at the block that
+                        // would wrap, after the same record merge: stopped (the devices let go)
+                        // and located to the loop start, so that a Play plays the loop again
+                        self.loop_ends = self.loop_ends.wrapping_add(1);
+                        self.halt(devices);
+                        self.locate(self.globals.loop_start as i32, devices);
+                        return false;
                     }
                     let ls = self.globals.loop_start as i32;
                     // 0x1001F135: fld pos; fild (start - end); faddp

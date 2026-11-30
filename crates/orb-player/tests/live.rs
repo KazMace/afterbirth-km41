@@ -408,3 +408,100 @@ fn the_resampled_output_follows_the_engine() {
     let got = rms(&mut buf.iter().map(|&v| v as f64));
     assert!((got - want).abs() < 0.05 * want, "rms {got} against {want}");
 }
+
+type LoopCall = (Vec<i16>, (u32, bool, i32));
+
+/// Renders `calls` calls of the diag song looping over bars 0..2 from a Play, with the stop at
+/// the loop end `stop`; the output of each call and the snapshot's `(loop_ends, playing, tick)`
+/// after it.
+fn loop_render(stop: bool, calls: usize) -> Vec<LoopCall> {
+    let (mut p, mut a) = player(&diag("303_slide_accent"));
+    send(&mut p, Command::LoopStart(0));
+    send(&mut p, Command::LoopEnd(2 * BAR as u32));
+    send(&mut p, Command::LoopOn(true));
+    send(&mut p, Command::StopAtLoopEnd(stop));
+    send(&mut p, Command::Play);
+    (0..calls)
+        .map(|_| {
+            let out = run(&mut a, 1);
+            let s = *p.snapshot();
+            (out, (s.loop_ends, s.playing, s.tick))
+        })
+        .collect()
+}
+
+/// Task-347: with the stop at the loop end on, the song stops at the block where it would wrap
+/// (the output is the looping render's up to there, then only the devices' tail), the snapshot
+/// counts it, and the position is the loop start; with it off the render loops as before.
+#[test]
+fn the_stop_at_the_loop_end_leaves_no_loop_start() {
+    let calls = 240;
+    let on = loop_render(true, calls);
+    let off = loop_render(false, calls);
+    assert!(off.iter().all(|(_, (n, playing, _))| *n == 0 && *playing));
+    let end = on.iter().position(|(_, (n, ..))| *n == 1).expect("no end");
+    assert!(end > 10 && end < calls - 40, "the end at call {end}");
+    // the calls before the end are the looping render's, bit for bit
+    for k in 0..end {
+        assert_eq!(on[k].0, off[k].0, "call {k}");
+    }
+    // the song stopped at the loop start, once
+    let (_, (n, playing, tick)) = on[end];
+    assert!(n == 1 && !playing && tick == 0, "{n} {playing} {tick}");
+    assert!(on[calls - 1].1.0 == 1 && !on[calls - 1].1.1);
+    // the looping render plays on from the loop start; the stopped one dies away
+    let tail = |r: &[LoopCall]| r[calls - 20..].iter().map(|(o, _)| peak(o)).max().unwrap();
+    assert!(tail(&off) > 1000, "the loop plays: {}", tail(&off));
+    assert!(tail(&on) < 50, "the stop is not silent: {}", tail(&on));
+}
+
+/// A player with the diag song looping over bars 0..2, the stop at the loop end on, playing.
+fn stopping_player() -> (Player, Audio) {
+    let (mut p, mut a) = player(&diag("303_slide_accent"));
+    send(&mut p, Command::LoopStart(0));
+    send(&mut p, Command::LoopEnd(2 * BAR as u32));
+    send(&mut p, Command::LoopOn(true));
+    send(&mut p, Command::StopAtLoopEnd(true));
+    send(&mut p, Command::Play);
+    run(&mut a, 1);
+    assert!(p.snapshot().stop_at_loop_end);
+    (p, a)
+}
+
+/// Task-347, criterion 2: a locate back to the loop start while playing is not an end.
+#[test]
+fn a_locate_to_the_loop_start_is_not_a_loop_end() {
+    let (mut p, mut a) = stopping_player();
+    run_to(&mut p, &mut a, BAR + 200, 400);
+    send(&mut p, Command::Locate(0));
+    run(&mut a, 3);
+    let s = *p.snapshot();
+    assert!(
+        s.playing && s.loop_ends == 0,
+        "{} {}",
+        s.playing,
+        s.loop_ends
+    );
+    assert!(s.tick < BAR, "{}", s.tick);
+    // the loop end still ends the song, once
+    run(&mut a, 240);
+    let s = *p.snapshot();
+    assert!(!s.playing && s.loop_ends == 1 && s.tick == 0);
+}
+
+/// Task-347, criterion 2: one stretch of calls longer than a bar, with no snapshot read between,
+/// that crosses the loop end gives exactly one end.
+#[test]
+fn a_stretch_longer_than_a_bar_across_the_loop_end_is_one_end() {
+    let (mut p, mut a) = stopping_player();
+    let s = *p.snapshot();
+    let inc = s.tempo as f64 * orb_engine::seq::TEMPO_STEP;
+    let calls = 240;
+    // the stretch is longer than the loop and so than a bar
+    assert!(calls as f64 * 16.0 * inc > BAR as f64 + 1.0);
+    run(&mut a, calls);
+    let s = *p.snapshot();
+    assert!(!s.playing && s.loop_ends == 1 && s.tick == 0);
+    run(&mut a, 20);
+    assert_eq!(p.snapshot().loop_ends, 1);
+}

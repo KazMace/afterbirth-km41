@@ -1030,17 +1030,42 @@ the Options item). The item is on the page only (native and plugin menus do not 
   unsaved-changes prompt first: Cancel leaves it off (`App::web_radio_cancelled`; with no song
   that can open, or the index not read, it stays off with the message of Open Random). The song
   is played once its player is ready (the click is the gesture the browser wants for audio).
-- **The switch.** While it is on, each frame compares the transport position with the last
-  frame's: a song in song mode with the loop on that is playing and whose position fell from the
-  last bar before the loop end to the first bar after the loop start has wrapped (`wrapped`; a
-  rewind of a bar or ten bars is not a wrap). The next random song is then picked (not the open
-  one) and opened as Open Random opens it: the old song keeps looping until the new one is
-  downloaded and replaces it, so the only stall is the song load. No second pick is made while
-  one is under way (until the document changes, or 60 s pass: a failed download).
+- **The switch** (task-347 replaced the first build, which compared the position of two frames
+  and opened the next song only after the song had wrapped, so the old loop start played until
+  the download finished, over a second on a phone). While radio mode is on, the page sends the
+  player `Command::StopAtLoopEnd(true)` (orb-player; not a message of the original's; the player
+  keeps it for every song it makes current, `Snapshot::stop_at_loop_end` says it is on, and the
+  page sends it again when the snapshot disagrees, so a restarted audio player gets it back;
+  off when radio mode is off). With it on, `Sequencer::tick` (orb-engine) does not wrap at the
+  loop end (the block where `loop_end <= pos < loop_end + inc`, the original's own test): it
+  applies the events up to `loop_end - 1`, counts the end (`Snapshot::loop_ends`), halts the
+  song (slot 4 on the devices: only their release tails sound) and locates to the loop start,
+  so a Play plays the loop again. The song ends at the block that would have wrapped, with no
+  sample of the loop start after it; renders with the command off are unchanged. The page sees
+  the end as `loop_ends` rising within one player generation (not from sampled positions: a
+  locate back to the start, or a frame gap longer than a bar, no longer matter), then opens the
+  next song as Open Random opens it; the stop is audible only as the load gap. No second pick
+  is made while one is under way (until the document changes, or 60 s pass: a failed
+  download). Stop by the user stops as before; Play after the automatic stop plays the same
+  song, and the next end switches.
+- **The next song is fetched ahead** (task-347, `App::web_radio_prefetch`, `web_radio_pick`):
+  once a song plays with no pick ahead (one try per document), the next random song (not the
+  open one) is picked, and the song and its mod (the first of the song's `mod_variants`) are
+  downloaded by the same path as an open (`fetch_file`: the Cache API, its LRU record and cap,
+  the hash check) but with no download dialog, and written into the memory file system, so the
+  later open finds them as read (this works where the page has no Cache API, such as a plain
+  `http` address on a phone). The loop end and the skip button open that pick. The mod is the
+  one the open will use: the song's INFO name resolved by `resolve_mod_file` (the preferred file
+  among those that share the name). A pick whose download is not done yet is opened as any
+  other: the open starts its own download of the files still lazy (the prefetch writes the same
+  bytes when it finishes; a file it had already written is read from memory). A pick whose
+  download failed, or that is the open song by then, is replaced by a fresh random pick made
+  then, with the song stopped.
 - **A song edited while radio mode is on** is not replaced unasked: at its loop end the status
   line says "Radio Mode keeps this song: it is modified. Save it, or turn Radio Mode off and on,
-  for the next one", and the song loops on. Once it is saved (not modified), the next loop end
-  picks. This is the supervisor's default, which the user can change at review.
+  for the next one", and the song, stopped at its loop end, stays (Play plays it again). Once
+  it is saved (not modified), the next loop end picks. A modified song therefore stops at its
+  loop end and radio mode keeps it (the user's review of 2026-11-30).
 - **Every open plays** (the user's review of 2026-11-30): while radio mode is on, any song that
   becomes the open document (Open..., Open from Collection..., Open Random from Collection, a
   drop, Back or Forward, a `?song=` link) is played once its values are in, as a radio pick is.
@@ -1086,8 +1111,9 @@ the Options item). The item is on the page only (native and plugin menus do not 
   which a load must not do on its own; the address (`radio=true`, above) keeps it.
 - **Tests.** `collection.rs`: `random_skips_pattern_mode_loop_off_and_lengths` (the cases and the
   bounds, with the index built in the test), `random_picks_only_songs_that_can_open_and_not_the_open_one`
-  (the mod), `the_loop_wrap_is_a_fall_from_the_end_to_the_start` (`loop_wrapped`),
-  `the_radio_parameter_is_read_and_written`; `menu.rs`
+  (the mod), `the_radio_parameter_is_read_and_written`; `orb-player/tests/live.rs`:
+  `the_stop_at_the_loop_end_leaves_no_loop_start` (task-347); `wire.rs`: the command and the
+  snapshot fields round trip; `menu.rs`
   (`the_radio_indicator_is_short_where_the_menus_leave_no_room`,
   `the_skip_icon_is_two_triangles_and_a_bar_inside_its_button`), `parses_format_1`, `reads_what_orb_web_index_writes`; `tests/web_index.rs`
   (`index_of_a_fixture`: the columns). The switch is checked in Brave (section 9.5.1).

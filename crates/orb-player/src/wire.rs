@@ -358,6 +358,7 @@ mod c {
     pub const STEP: u8 = 31;
     pub const PREVIEW_AUDIO: u8 = 32;
     pub const PREVIEW_STOP: u8 = 33;
+    pub const STOP_AT_LOOP_END: u8 = 34;
 }
 
 fn write_note_clock(w: &mut W, n: &NoteClock) {
@@ -446,6 +447,10 @@ fn write_command(w: &mut W, cmd: &Command) -> bool {
         }
         Command::LoopOn(v) => {
             w.u8(c::LOOP_ON);
+            w.bool(*v);
+        }
+        Command::StopAtLoopEnd(v) => {
+            w.u8(c::STOP_AT_LOOP_END);
             w.bool(*v);
         }
         Command::LoopStart(v) => {
@@ -605,6 +610,7 @@ fn read_command(r: &mut Rd) -> R<Command> {
         c::SONG_MODE => Command::SongMode(r.bool()?),
         c::RECORD => Command::Record(r.bool()?),
         c::LOOP_ON => Command::LoopOn(r.bool()?),
+        c::STOP_AT_LOOP_END => Command::StopAtLoopEnd(r.bool()?),
         c::LOOP_START => Command::LoopStart(r.u32()?),
         c::LOOP_END => Command::LoopEnd(r.u32()?),
         c::TEMPO => Command::Tempo(r.u32()?),
@@ -912,6 +918,8 @@ fn write_snapshot(w: &mut W, s: &Snapshot) {
     w.bool(s.loop_on);
     w.u32(s.loop_start);
     w.u32(s.loop_end);
+    w.bool(s.stop_at_loop_end);
+    w.u32(s.loop_ends);
     w.u32(s.tempo);
     w.u8(s.shuffle);
     w.bool(s.vintage);
@@ -959,6 +967,8 @@ fn read_snapshot(r: &mut Rd) -> R<Snapshot> {
         loop_on: r.bool()?,
         loop_start: r.u32()?,
         loop_end: r.u32()?,
+        stop_at_loop_end: r.bool()?,
+        loop_ends: r.u32()?,
         tempo: r.u32()?,
         shuffle: r.u8()?,
         vintage: r.bool()?,
@@ -1127,6 +1137,7 @@ mod tests {
             Command::SongMode(true),
             Command::Record(true),
             Command::LoopOn(false),
+            Command::StopAtLoopEnd(true),
             Command::LoopStart(768),
             Command::LoopEnd(7680),
             Command::Tempo(133_000),
@@ -1222,6 +1233,8 @@ mod tests {
             loop_on: true,
             loop_start: 768,
             loop_end: 1536,
+            stop_at_loop_end: true,
+            loop_ends: 3,
             tempo: 128_500,
             shuffle: 33,
             vintage: true,

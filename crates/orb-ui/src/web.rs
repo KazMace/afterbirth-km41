@@ -151,9 +151,27 @@ pub struct Radio {
     /// Radio mode was started by a link: until the audio runs (the first tap), the status line
     /// says to tap.
     hint: bool,
-    /// The last frame's transport in the open document: its number, position, loop start and
-    /// loop end in ticks.
-    prev: Option<(u64, i32, i32, i32)>,
+    /// The last frame's player generation and its count of loop ends the player stopped at
+    /// (`Snapshot::loop_ends`, task-347): a rise within a generation is the end of the song.
+    ends: Option<(u32, u32)>,
+    /// The random song picked ahead and being downloaded into the cache and the memory file
+    /// system ([`PREFETCH`]), opened at the loop end or by the skip button (task-347).
+    next: Option<PathBuf>,
+    /// The document number a pick ahead was last tried for: one try per document.
+    prefetch_for: u64,
+}
+
+/// How far the download of the song picked ahead is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ahead {
+    Running,
+    Done,
+    Failed,
+}
+
+thread_local! {
+    /// The song radio mode picked ahead (task-347) and how its download went.
+    static PREFETCH: RefCell<Option<(PathBuf, Ahead)>> = const { RefCell::new(None) };
 }
 
 // ---- the address bar and the History API (task-326) ------------------------------------------
@@ -1606,7 +1624,8 @@ async fn open_cache() -> Option<JsValue> {
 
 /// The download of `serial` is still the one shown.
 fn current(serial: u64) -> bool {
-    DOWNLOAD.with_borrow(|d| d.as_ref().is_some_and(|d| d.serial == serial))
+    // serial 0: a download with no dialog (the song picked ahead, task-347)
+    serial == 0 || DOWNLOAD.with_borrow(|d| d.as_ref().is_some_and(|d| d.serial == serial))
 }
 
 fn progress(serial: u64, done: u64) {
@@ -2105,22 +2124,106 @@ impl crate::app::App {
         if !self.web_radio.on {
             return;
         }
-        if let Some(p) = self.web_random_pick() {
+        if let Some(p) = self.web_radio_pick() {
             self.web_radio.picked = Some((self.doc_serial, js_sys::Date::now()));
             self.web_radio.play_due = true;
             self.web_open_song(&p);
         }
     }
 
-    /// Each frame: plays the song radio mode opened, and at the loop end of the song playing
-    /// opens the next random one, unless the song is modified (then it says so and keeps it).
+    /// The song radio mode opens next: the one picked ahead (unless its download failed or it
+    /// is the open song), else a random one now.
+    fn web_radio_pick(&mut self) -> Option<PathBuf> {
+        if let Some(p) = self.web_radio.next.take() {
+            let failed = PREFETCH.with_borrow(|a| {
+                a.as_ref()
+                    .is_some_and(|(q, st)| *q == p && *st == Ahead::Failed)
+            });
+            if !failed && self.doc.path.as_deref() != Some(p.as_path()) {
+                return Some(p);
+            }
+        }
+        self.web_random_pick()
+    }
+
+    /// Picks the next random song while this one plays and downloads it and its mod, into the
+    /// cache and the memory file system, as an open would (task-347). One try per document.
+    fn web_radio_prefetch(&mut self) {
+        if !matches!(
+            COLLECTION.with_borrow(|c| c.clone()),
+            CollectionState::Ready(..)
+        ) {
+            return;
+        }
+        self.web_radio.prefetch_for = self.doc_serial;
+        let Some(path) = self.web_random_pick() else {
+            return;
+        };
+        // the mod the open will use: its INFO name through the UI's one rule
+        // (`resolve_mod_file`: the preferred file among those that share the name)
+        let mod_name = INDEX.with_borrow(|i| {
+            let i = i.as_ref()?;
+            let s = i.song(&crate::collection::Link::song_of_mem_path(&path)?)?;
+            s.mod_name.clone()
+        });
+        let mut paths = vec![path.clone()];
+        if let Some(n) = mod_name.filter(|n| n != orb_cli::mods::STANDARD)
+            && let Ok(Some(m)) = self.resolve_mod_file(&n)
+        {
+            paths.push(m);
+        }
+        let wanted: Vec<(PathBuf, crate::collection::File)> = paths
+            .into_iter()
+            .filter_map(|p| match LAZY.with_borrow(|l| l.get(&p).cloned()) {
+                Some(Source::Remote(f)) => Some((p, f)),
+                _ => None,
+            })
+            .collect();
+        self.web_radio.next = Some(path.clone());
+        PREFETCH.with_borrow_mut(|a| *a = Some((path.clone(), Ahead::Running)));
+        wasm_bindgen_futures::spawn_local(async move {
+            let mut ok = true;
+            for (p, f) in wanted {
+                let got = fetch_file(&f, 0)
+                    .await
+                    .and_then(|b| orb_cli::fs::write(&p, &b).map_err(|e| e.to_string()));
+                if got.is_err() {
+                    ok = false;
+                    break;
+                }
+                LAZY.with_borrow_mut(|l| l.remove(&p));
+            }
+            PREFETCH.with_borrow_mut(|a| {
+                if let Some((q, st)) = a
+                    && *q == path
+                {
+                    *st = if ok { Ahead::Done } else { Ahead::Failed };
+                }
+            });
+        });
+    }
+
+    /// Each frame: plays the song radio mode opened, and when the player stopped the song at its
+    /// loop end opens the next random one, unless the song is modified (then it says so and keeps
+    /// it); while a song plays, the next one is picked and downloaded ahead.
     fn web_radio_frame(&mut self) {
         let now = js_sys::Date::now();
         let serial = self.doc_serial;
         let audible = OUTPUT.with_borrow(|o| o.as_ref().is_some_and(|o| o.audible()));
+        // the player stops at the loop end in radio mode only (`Snapshot::stop_at_loop_end`
+        // says what it does; a restarted audio player starts with it off)
+        let snap = self.link.as_mut().map(|l| {
+            let p = l.player();
+            let s = *p.snapshot();
+            if s.stop_at_loop_end != self.web_radio.on && p.unapplied() == 0 {
+                let _ = p.send(orb_player::Command::StopAtLoopEnd(self.web_radio.on));
+            }
+            s
+        });
         let r = &mut self.web_radio;
         if !r.on {
-            r.prev = None;
+            r.ends = None;
+            r.next = None;
             return;
         }
         if r.hint {
@@ -2165,29 +2268,38 @@ impl crate::app::App {
                 }
             }
         }
-        let t = &self.panel.transport;
-        let cur = (serial, t.position, t.loop_start, t.loop_end);
-        let prev = r.prev.replace(cur);
-        let Some(prev) = prev.filter(|p| p.0 == serial) else {
-            return;
-        };
-        if !(t.playing && t.looping && t.song_mode)
-            || r.picked.is_some()
-            || !crate::collection::loop_wrapped(prev.1, t.position, t.loop_start, t.loop_end)
-        {
+        let Some(snap) = snap else { return };
+        // the end: the player stopped the song at its loop end since the last frame
+        let key = (snap.generation, snap.loop_ends);
+        let ended = r
+            .ends
+            .replace(key)
+            .is_some_and(|p| p.0 == key.0 && p.1 != key.1);
+        if ended && r.picked.is_none() {
+            if self.asks_to_save() {
+                self.status = Some(
+                    "Radio Mode keeps this song: it is modified. Save it, or turn Radio Mode \
+                     off and on, for the next one"
+                        .into(),
+                );
+            } else if let Some(p) = self.web_radio_pick() {
+                let r = &mut self.web_radio;
+                r.picked = Some((serial, now));
+                r.play_due = true;
+                self.web_open_song(&p);
+            }
             return;
         }
-        if self.asks_to_save() {
-            self.status = Some(
-                "Radio Mode keeps this song: it is modified. Save it, or turn Radio Mode off \
-                 and on, for the next one"
-                    .into(),
-            );
-        } else if let Some(p) = self.web_random_pick() {
-            let r = &mut self.web_radio;
-            r.picked = Some((serial, now));
-            r.play_due = true;
-            self.web_open_song(&p);
+        let r = &self.web_radio;
+        if r.next.is_none()
+            && r.prefetch_for != serial
+            && r.picked.is_none()
+            && !r.play_due
+            && snap.playing
+            && !download_shown()
+            && !self.asking()
+        {
+            self.web_radio_prefetch();
         }
     }
 

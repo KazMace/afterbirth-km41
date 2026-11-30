@@ -388,14 +388,6 @@ impl Song {
     }
 }
 
-/// Whether the transport went round the loop end between two frames: playing a looping song,
-/// the position fell from the last bar before the loop end to the first bar after the loop
-/// start. A rewind (10 bars back, or a bar back) is not that.
-pub fn loop_wrapped(before: i32, now: i32, loop_start: i32, loop_end: i32) -> bool {
-    let bar = crate::model::BAR;
-    before < loop_end && before >= loop_end - bar && now < before && now <= loop_start + bar
-}
-
 impl Index {
     /// The song of the index at `path` (the path in the repository: `songs/Folder/Song.rbs`).
     pub fn song(&self, path: &str) -> Option<&Song> {
@@ -993,26 +985,6 @@ mod tests {
         // none eligible: nothing to pick
         i.songs.retain(|s| !want.contains(&s.file.path));
         assert!(i.random_song(None, None, 0.5).is_none());
-    }
-
-    /// Radio mode's loop-end detection (task-338): a fall from the last bar before the loop end to
-    /// the first bar after the loop start; a rewind is not one.
-    #[test]
-    fn the_loop_wrap_is_a_fall_from_the_end_to_the_start() {
-        let (start, end) = (768 * 4, 768 * 40);
-        // the position of one frame later, a few ticks on: no wrap
-        assert!(!loop_wrapped(end - 100, end - 84, start, end));
-        // the wrap itself
-        assert!(loop_wrapped(end - 3, start + 12, start, end));
-        assert!(loop_wrapped(end - 768, start, start, end));
-        // a bar back, or ten bars back, in the middle or near the end: a rewind
-        assert!(!loop_wrapped(end - 800, end - 800 - 768, start, end));
-        assert!(!loop_wrapped(end - 100, end - 100 - 768, start, end));
-        assert!(!loop_wrapped(end - 100, end - 100 - 7680, start, end));
-        // a locate to the start from the middle of the loop
-        assert!(!loop_wrapped(768 * 20, start, start, end));
-        // already past the end (a loop end moved down): not the wrap
-        assert!(!loop_wrapped(end + 5, start, start, end));
     }
 
     #[test]

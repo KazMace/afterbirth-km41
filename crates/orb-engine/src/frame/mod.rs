@@ -1979,6 +1979,12 @@ impl Engine {
         self.frame.seq.set_tempo(v);
     }
 
+    /// Not in the original (task-347): the song stops at the loop end instead of wrapping
+    /// ([`crate::seq::Sequencer::stop_at_loop_end`]).
+    pub fn set_stop_at_loop_end(&mut self, on: bool) {
+        self.frame.seq.stop_at_loop_end = on;
+    }
+
     /// Song msg 35 `{12,v}`: the loop start in ticks.
     pub fn set_loop_start(&mut self, v: u32) {
         self.frame.seq.set_loop_start(v);

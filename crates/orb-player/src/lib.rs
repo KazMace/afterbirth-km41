@@ -210,6 +210,11 @@ pub enum Command {
     Record(bool),
     /// Song msg 35 `{3,v}`.
     LoopOn(bool),
+    /// While on, the song stops at the loop end instead of wrapping to the loop start, and
+    /// [`Snapshot::loop_ends`] counts it ([`Engine::set_stop_at_loop_end`]); the player's own
+    /// flag, kept for every song it makes current. The web page's radio mode (task-347); not a
+    /// message of the original's.
+    StopAtLoopEnd(bool),
     /// Song msg 35 `{12,v}`, ticks.
     LoopStart(u32),
     /// Song msg 35 `{16,v}`, ticks.
@@ -434,6 +439,11 @@ pub struct Snapshot {
     pub loop_on: bool,
     pub loop_start: u32,
     pub loop_end: u32,
+    /// [`Command::StopAtLoopEnd`] is on.
+    pub stop_at_loop_end: bool,
+    /// The loop ends the current song was stopped at while [`Snapshot::stop_at_loop_end`] was
+    /// on (0 for a new song).
+    pub loop_ends: u32,
     /// BPM*1000.
     pub tempo: u32,
     pub shuffle: u8,
@@ -544,6 +554,8 @@ pub struct Audio {
     host_sync: bool,
     /// [`Snapshot::midi_in`].
     midi_in: u64,
+    /// [`Command::StopAtLoopEnd`].
+    stop_at_loop_end: bool,
     /// A copy of the snapshot last published, for the callback's owner.
     last: Snapshot,
 }
@@ -595,6 +607,7 @@ impl Player {
             loads: 0,
             host_sync: false,
             midi_in: 0,
+            stop_at_loop_end: false,
             last: Snapshot::default(),
         };
         audio.publish();
@@ -828,6 +841,7 @@ impl Audio {
         let faults = self.faults();
         // the routing is the player's, so a song loaded or switched to keeps it
         self.current.frame.routing = self.routing;
+        self.current.set_stop_at_loop_end(self.stop_at_loop_end);
         match &mut self.taps {
             None => self.current.render(&mut self.buf[..], self.call_frames),
             Some(t) => self
@@ -901,6 +915,7 @@ impl Audio {
             Command::SongMode(on) => self.target().set_song_mode(on as u8),
             Command::Record(on) => self.target().set_record(on as u8),
             Command::LoopOn(on) => self.target().set_loop_on(on as u8),
+            Command::StopAtLoopEnd(on) => self.stop_at_loop_end = on,
             Command::LoopStart(t) => self.target().set_loop_start(t),
             Command::LoopEnd(t) => self.target().set_loop_end(t),
             Command::Tempo(t) => self.target().set_tempo(t),
@@ -1059,6 +1074,8 @@ impl Audio {
         s.loop_on = g.loop_on != 0;
         s.loop_start = g.loop_start;
         s.loop_end = g.loop_end;
+        s.stop_at_loop_end = self.stop_at_loop_end;
+        s.loop_ends = f.seq.loop_ends;
         s.tempo = g.tempo;
         s.shuffle = g.shuffle;
         s.vintage = f.vintage;
