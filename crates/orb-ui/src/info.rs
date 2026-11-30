@@ -78,9 +78,12 @@ impl SongInfo {
     pub fn of(doc: &Document, tracks: Option<&[Vec<TrackEvent>; 9]>) -> Self {
         // the facts are those of `orb info` (orb_cli::info)
         // a 1.x song has no `rbs` song: its facts were taken when it was opened (task-123)
-        let mut f = match &doc.facts_1x {
-            Some(f) => f.clone(),
-            None => SongFacts::of_source(&doc.source),
+        // with the engine's tracks the load is not run (every frame of the open window): the
+        // last event is theirs and the rest equals the load's globals (task-334)
+        let mut f = match (&doc.facts_1x, tracks) {
+            (Some(f), _) => f.clone(),
+            (None, Some(_)) => SongFacts::of_source_no_events(&doc.source),
+            (None, None) => SongFacts::of_source(&doc.source),
         };
         if let Some(tracks) = tracks {
             // the tracks as the engine holds them, what Save writes (task-143): without the

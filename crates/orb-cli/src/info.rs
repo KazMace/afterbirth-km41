@@ -130,8 +130,53 @@ fn bars(ticks: u32) -> u32 {
 }
 
 impl SongFacts {
-    /// The facts of an RBS 4.x song.
+    /// The facts of an RBS 4.x song as the engine reads it (`orb_engine::load::convert`): the
+    /// globals (the vintage flag is 0 before RBS 4.2, docs/song_load.md 4) and the events the
+    /// load keeps (docs/song_load.md 5). A song the load rejects keeps the file's own values.
     pub fn of_source(s: &rbs::Song) -> Self {
+        match orb_engine::load::convert(s) {
+            Ok(engine) => Self::of_loaded(s, &engine),
+            Err(_) => Self::of_file_bytes(s),
+        }
+    }
+
+    /// The facts of an RBS 4.x song with the engine song its load made.
+    pub fn of_loaded(s: &rbs::Song, engine: &EngineSong) -> Self {
+        let g = &engine.globals;
+        Self {
+            vintage: g.vintage != 0,
+            last_event_tick: last_tick(engine.tracks.iter().flatten().map(|e| e.tick)),
+            song_mode: g.song_mode != 0,
+            looping: g.loop_on != 0,
+            bpm: g.tempo as f64 / 1000.0,
+            loop_start_bar: bars(g.loop_start),
+            loop_bars: bars(g.loop_end.saturating_sub(g.loop_start)),
+            shuffle: g.shuffle,
+            ..Self::of_source_no_events(s)
+        }
+    }
+
+    /// The facts as the file's bytes say them: the fallback of a song the load rejects.
+    fn of_file_bytes(s: &rbs::Song) -> Self {
+        Self {
+            // a file position is in 32nd notes: 24 ticks
+            last_event_tick: s
+                .tracks
+                .iter()
+                .flat_map(|t| &t.events)
+                .map(|e| e.pos.saturating_mul(24))
+                .max(),
+            ..Self::of_source_no_events(s)
+        }
+    }
+
+    /// The facts of an RBS 4.x song without the load and without the last event
+    /// (`last_event_tick` is `None`): the globals are the file's, which the load passes through
+    /// unchanged, and vintage counts from RBS 4.2 only (`orb_engine::load::globals`, major <= 4
+    /// as `at_least_4_2`). File > Info takes the last event from the engine's tracks, so it
+    /// does not run the load every frame.
+    pub fn of_source_no_events(s: &rbs::Song) -> Self {
+        let at_least_4_2 = s.head.major <= 4 && (s.head.major, s.head.minor) >= (4, 2);
         Self {
             rb1x: false,
             version: s.head.version(),
@@ -148,14 +193,8 @@ impl SongFacts {
             loop_start_bar: bars(s.glob.loop_start),
             loop_bars: bars(s.glob.loop_end.saturating_sub(s.glob.loop_start)),
             shuffle: s.glob.shuffle,
-            vintage: s.glob.vintage != 0,
-            // a file position is in 32nd notes: 24 ticks
-            last_event_tick: s
-                .tracks
-                .iter()
-                .flat_map(|t| &t.events)
-                .map(|e| e.pos.saturating_mul(24))
-                .max(),
+            vintage: at_least_4_2 && s.glob.vintage != 0,
+            last_event_tick: None,
         }
     }
 
@@ -204,7 +243,7 @@ impl SongFacts {
     pub fn of_file(path: &Path) -> Result<Self, Fail> {
         let l = read_song(path)?;
         Ok(match &l.parsed {
-            Parsed::Rbs(s) => Self::of_source(s),
+            Parsed::Rbs(s) => Self::of_loaded(s, &l.song),
             Parsed::Rb1x(s) => Self::of_1x(s, &l.song),
         })
     }

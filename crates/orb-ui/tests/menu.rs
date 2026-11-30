@@ -3341,7 +3341,8 @@ fn the_last_event_row_is_the_engine_tracks_before_and_after_save() {
     ];
     std::fs::write(&src, song.write().unwrap()).unwrap();
     let file = orb_cli::info::SongFacts::of_file(&src).unwrap();
-    assert_eq!(file.last_event_bar(), Some(1001));
+    // `orb info` reads the file as the engine does (task-334): no bar 1001 either
+    assert_eq!(file.last_event_bar(), Some(3));
     let mut h = Harness::new();
     h.app.settings.startup_sound = false;
     h.app.open_now(&src);

@@ -354,3 +354,57 @@ fn last_event_of_a_corpus_song_a_song_without_events_and_a_1x_song() {
     let t = stdout(&info(&[old.as_ref()]));
     assert!(t.ends_with("Last event: bar 3\n"), "{t}");
 }
+
+fn written(dir: &Path, name: &str, f: impl FnOnce(&mut rbs::Song)) -> std::path::PathBuf {
+    let mut s = rbs::Song::empty();
+    f(&mut s);
+    let p = dir.join(name);
+    std::fs::write(&p, s.write().unwrap()).unwrap();
+    p
+}
+
+fn ev(pos: u32, ctrl: u8, value: u8) -> rbs::Event {
+    rbs::Event { pos, ctrl, value }
+}
+
+/// task-334: the vintage flag is the engine's, which is 0 before RBS 4.2
+/// (`orb_engine::load::globals`).
+#[test]
+fn vintage_is_the_engines_not_the_files_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    for (minor, glob, want) in [(1, 2, "rebirth2"), (1, 3, "rebirth2"), (2, 1, "vintage")] {
+        let p = written(dir.path(), "v.rbs", |s| {
+            s.head.minor = minor;
+            s.glob.vintage = glob;
+        });
+        assert_eq!(json(&p, &[])["synth_sound"], want, "4.{minor} byte {glob}");
+    }
+}
+
+/// task-334: the last event comes from the events the load keeps: not one past bar 1000, not an
+/// unnamed controller, and the positions after a dropped event count from the last kept one.
+#[test]
+fn last_event_is_the_one_the_engine_keeps() {
+    let dir = tempfile::tempdir().unwrap();
+    // pos 40000 is bar 1251 (past bar 1000): dropped; the next event, 10 positions later in the
+    // file, is 10 after the last kept one (100): tick 110 * 24, not 40010 * 24
+    let p = written(dir.path(), "a.rbs", |s| {
+        s.tracks[1].events = vec![ev(100, 2, 5), ev(40000, 2, 5), ev(40010, 2, 5)];
+    });
+    assert_eq!(json(&p, &[])["last_event_tick"], 110 * 24);
+    // only an event past bar 1000: none
+    let p = written(dir.path(), "b.rbs", |s| {
+        s.tracks[1].events = vec![ev(32000, 2, 5)]
+    });
+    assert!(json(&p, &[])["last_event_tick"].is_null());
+    // the last kept event: bar 1000 (pos 31999)
+    let p = written(dir.path(), "c.rbs", |s| {
+        s.tracks[1].events = vec![ev(31999, 2, 5)]
+    });
+    assert_eq!(json(&p, &[])["last_event_bar"], 1000);
+    // an unnamed controller (303 ctrl 20) and an out-of-range value (303 ctrl 1 > 31)
+    let p = written(dir.path(), "d.rbs", |s| {
+        s.tracks[1].events = vec![ev(100, 2, 5), ev(500, 20, 5), ev(600, 1, 99)];
+    });
+    assert_eq!(json(&p, &[])["last_event_tick"], 100 * 24);
+}

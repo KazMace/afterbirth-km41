@@ -1284,3 +1284,23 @@ One difference: orb removes the nodes of a range
 in one pass and an insert moves the pool's later nodes (`seq::Pool`), so Initialize Loop on a song of
 99000 events costs about 3 ms in the audio callback (`seq::tests::init_cost`, release build, the
 developer's Mac), where the DLL relinks nodes.
+
+## 14. What `orb info` reports (task-334)
+
+`SongFacts::of_source` (`crates/orb-cli/src/info.rs`, shared by File > Info) reports an RBS 4.x
+song as the engine loads it (`orb_engine::load::convert`), not as the file's bytes read:
+
+- **Synth sound.** GLOB byte 482 counts only from RBS 4.2 (`globals`, the exe sends 0 before);
+  19 RBS 4.1 songs of the third-party collection hold 2 or 3 there and play the ReBirth 2.0 sound.
+- **Last event.** The latest tick over the events the load keeps (section 5): not those of bar
+  1001 and later, not unnamed controllers or out-of-range values, and the positions after a
+  dropped event are the engine's.
+- **Tempo, loop, mode, shuffle** are the load's globals; they are passed through unchanged, so
+  they equal the file's bytes by construction (`globals`, `load.rs` 250-265).
+
+A song the load rejects (a bad parameter block) falls back to the file's values, with the
+vintage flag still limited to 4.2 and later.
+
+File > Info runs every frame, so with a player it takes the last event from the engine's tracks
+and the rest from `SongFacts::of_source_no_events` (the same facts, no load); `of_source` runs
+the load once, for `orb info` and a window without a player.
