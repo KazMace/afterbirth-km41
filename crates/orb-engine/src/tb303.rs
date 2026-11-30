@@ -48,10 +48,17 @@ pub const PATTERNS: usize = 32;
 /// cutoff 20, resonance 90, envmod 20, decay 100, accent 64, saw.
 pub const DEFAULT_PARAMS: Params = [1, 0, 0x40, 0x14, 0x5A, 0x14, 0x64, 0x40, 0, 0, 0, 0];
 
-/// The tune table `word_10033F90` (i16[32]), indexed by `tune >> 2`, in semitones.
-const TUNE_TABLE: [i16; 32] = [
+/// The tune table `word_10033F90` (i16[32]), indexed by `tune >> 2`, in semitones, followed by
+/// the 32 i16 the note-on reads for a Tune byte of 128..255 (`sar edx, 2` at 0x10023E90, then
+/// `movsx edx, word_10033F90[edx*2]` at 0x10023EA1, no bound; task-335, `docs/original_bugs.md`
+/// OB-28): the file's bytes at 0x10033FD0..0x10034010, sixteen addresses (the 303's vtable [G]),
+/// low half first, at the DLL's preferred base 0x10000000 [G: not rebased].
+pub(crate) const TUNE_TABLE: [i16; 64] = [
     -12, -12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7,
-    8, 9, 10, 11, 12, 12,
+    8, 9, 10, 11, 12, 12, //
+    0x4070, 0x1003, 0x3470, 0x1002, 0x53A0, 0x1002, 0x55E0, 0x1002, 0x55B0, 0x1002, 0x06C0, 0x1001,
+    0x6CC0, 0x1002, 0x5630, 0x1002, 0x6C40, 0x1002, 0x5650, 0x1002, 0x6B60, 0x1002, 0x56E0, 0x1002,
+    0x6180, 0x1002, 0x61F0, 0x1002, 0x6700, 0x1002, 0x3F10, 0x1002,
 ];
 
 // Note mode (not in the original; task-200, `docs/midi.md` section 5.3).
@@ -490,10 +497,11 @@ impl Tb303 {
     }
 
     /// The glide `(11*pitch + target) / 12` in u32 (0x10023F9F, 0x100248EB) and the phase
-    /// increment `PITCH[pitch >> 4]`.
+    /// increment `PITCH[pitch >> 4]` (`shr eax, 4` at 0x10024014 and 0x10024983), read past the
+    /// table as the original reads it ([`Tables::tb303_inc`]).
     fn glide(&mut self, t: &Tables) -> f64 {
         self.pitch = self.pitch.wrapping_mul(11).wrapping_add(self.pitch_target) / 12;
-        t.tb303_pitch[(self.pitch >> 4) as usize] as f64
+        t.tb303_inc(self.pitch >> 4) as f64
     }
 
     /// The cutoff smoother (0x10023F73..0x10023FEC; 0x100248E7..0x1002495F):

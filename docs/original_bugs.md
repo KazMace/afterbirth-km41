@@ -419,6 +419,41 @@ status is a judgment call.
   the gate open, since rest is 0).
 - **Home.** `docs/song_load.md` section 4.6, "The pattern length".
 
+### OB-28: the 303's tune table and pitch table are read with no bound [C: the code; G: the effect past FILT]
+
+- **What.** The note-on reads the tune table with `tune >> 2` (0..63 for a byte) though it holds
+  32 entries, and both glides read the pitch table with `pitch >> 4` though it holds 6144; a step
+  tone above about 36 (Tune and Up included) or a Tune byte of 128..255 reads past them.
+- **Where.** Note-on 0x10023CD4: 0x10023E88 `mov dl,[ebx+0C7Eh]` (Tune), 0x10023E90 `sar edx,2`,
+  0x10023EA1 `movsx edx, word_10033F90[edx*2]`; the semitones `(i16)(note + 12*up - 12*down)`
+  0x10023E65..0x10023E9E; the target `((tune << 6) + (semis << 6) + 0xC00) << 4` 0x10023EA9..
+  0x10023EBF. The loads: Vintage 0x10024014 `shr eax,4`, 0x10024037 `mov eax,
+  flt_10125364[eax*4]`; 2.0 0x10024983 `shr eax,4`, 0x1002499E (same load). No `cmp` guards any.
+- **What lies after.** The tune table (0x10033F90, i16[32]) is followed in the file's `.data` by
+  sixteen addresses (0x10033FD0..0x1003400F: 0x10034070, then code: 0x10023470, 0x100253A0,
+  ...; the 303's vtable [G]), so Tune 128..255 reads one of their halves, 0x06C0..0x6CC0 or 0x1001..0x1003 semitones
+  at the preferred base. The pitch table (0x10125364, f32[6144], BSS) is followed by FILT
+  (0x1012B364 = 0x10125364 + 4*6144, f32[8][1024][4]), built by `sub_100234A0` in every 303
+  ctor before any note, so indices 6144..38911 read FILT's floats in memory order. Past FILT
+  (0x1014B364..) lies run-time state orb does not know, and a pitch below 0 (only with a Down
+  byte above 1, which no file can hold) wraps to an index of 2^28 - k, about 1 GB past the
+  table: a fault [G].
+- **Trigger.** A pattern step whose `tune semitones + note + 12*up - 12*down` is above 47: a
+  crafted `.rbs` (the 303 parse `sub_434309` copies the tone byte unchanged; up and down are
+  bits, so 0 or 1) or a Tune byte of 128..255 in the 303 chunk's parameters (copied unchanged;
+  a TRAK event cannot, 0..127). Note 200 with Up at Tune 0 is index 15872, FILT[9728]. Any Tune
+  byte of 128..255 gives an index of at least 112896 (past FILT) for every file step.
+- **Effect.** The phase increment is a FILT filter coefficient, unrelated to the note's pitch,
+  or for an index past FILT whatever the memory holds.
+- **Corpus.** None. No song in `tests/songs` or the user's third-party collection has a tone
+  above 12.
+- **orb.** `Tables::tb303_inc` (`crates/orb-engine/src/tables/mod.rs`): the pitch table, then
+  FILT flat, as the original reads; 0.0 past FILT and for a wrapped index, a deviation [G] in
+  the manner of task-339 (zeros for memory orb cannot know): the oscillator holds its phase.
+  `tb303.rs` `TUNE_TABLE` carries the 32 i16 after the table, from the file at the preferred
+  base (checked against the CD's DLL by `tables::tests::static_tables_match_dll`). task-335.
+- **Home.** `docs/initial_investigation.md` section 6.1 ("Pitch table").
+
 ## 3. Export (Rebirth.exe)
 
 See OB-8 for the unclean buffer.

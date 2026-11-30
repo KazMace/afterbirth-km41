@@ -55,6 +55,44 @@ fn pitch_of_a_note() {
     assert_eq!(d.pitch_target, (((12 + 12) * 64 + 3072) * 16) as u32);
 }
 
+/// task-335: a tone past the pitch table reads on as the original's load does: FILT, then
+/// zeros; a Tune byte of 128..255 reads the i16 after the tune table.
+#[test]
+fn pitch_past_the_table() {
+    let t = Tables::new();
+    let filt = t.tb303_filter.as_flattened().as_flattened();
+    let bits = |x: f32| x.to_bits();
+    assert_eq!(bits(t.tb303_inc(6143)), bits(t.tb303_pitch[6143]));
+    assert_eq!(bits(t.tb303_inc(6144)), bits(filt[0]));
+    assert_eq!(bits(t.tb303_inc(6144 + 32767)), bits(filt[32767]));
+    assert_eq!(t.tb303_inc(6144 + 32768), 0.0);
+    assert_eq!(t.tb303_inc(u32::MAX >> 4), 0.0);
+    // tone 200 with up at tune 0 (-12): index (200 + 12 - 12)*64 + 3072 = 15872, FILT[9728]
+    let mut d = Tb303::new();
+    d.live[TUNE] = 0;
+    d.note_on([200, 0, 0, 1, 0, 0]);
+    assert_eq!(d.pitch_target, 15872 * 16);
+    assert_eq!(bits(d.glide(&t) as f32), bits(filt[15872 - 6144]));
+    // tone 255 with up at tune 127 (+12): index 279*64 + 3072 = 20928, still in FILT
+    d.live[TUNE] = 127;
+    d.note_on([255, 0, 0, 1, 0, 0]);
+    assert_eq!(d.pitch_target >> 4, 20928);
+    // down from note 0 at tune 0: -24 semitones, index 1536, in the table
+    d.live[TUNE] = 0;
+    d.note_on([0, 0, 0, 0, 1, 0]);
+    assert_eq!(d.pitch_target >> 4, 1536);
+    // a Tune byte of 128 reads the vtable's first low half, 0x4070 semitones: past FILT
+    d.live[TUNE] = 128;
+    d.note_on([0, 0, 0, 0, 0, 0]);
+    assert_eq!(d.pitch_target >> 4, (0x4070 * 64 + 3072) as u32);
+    assert_eq!(d.glide(&t), 0.0);
+    // a pitch below 0 (a crafted down byte) wraps to a huge index: zeros, no panic
+    d.live[TUNE] = 0;
+    d.note_on([0, 0, 0, 0, 255, 0]);
+    assert_eq!(d.pitch_target, ((((-12 - 3060) << 6) + 0xC00) << 4) as u32);
+    assert_eq!(d.glide(&t), 0.0);
+}
+
 #[test]
 fn note_on_coefficients_by_sound_model() {
     let mut d = Tb303::new();

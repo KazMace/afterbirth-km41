@@ -89,6 +89,28 @@ impl Tables {
             pcf_smoother: pcf_smoother(),
         }
     }
+
+    /// The TB-303 phase increment at pitch index `i` (`pitch >> 4`), as both glides load it
+    /// (`mov eax, flt_10125364[eax*4]` at 0x10024037 and 0x1002499E, no bound; task-335,
+    /// `docs/original_bugs.md` OB-28). Past the pitch table's 6144 entries the load reads FILT,
+    /// which the DLL keeps right after it (0x1012B364 = 0x10125364 + 4*6144) and builds in every
+    /// 303 ctor, so it holds before any note; orb reads it flat, as the memory lies. Past FILT
+    /// (index 38912 and up, 0x1014B364..) and for a wrapped index (a pitch below 0 gives
+    /// 2^28 - k, about 1 GB past the table), memory orb does not know or a fault: 0.0, a
+    /// deviation [G], as task-339 reads zeros past the 303's live block.
+    pub fn tb303_inc(&self, i: u32) -> f32 {
+        let i = i as usize;
+        match i.checked_sub(self.tb303_pitch.len()) {
+            None => self.tb303_pitch[i],
+            Some(j) => self
+                .tb303_filter
+                .as_flattened()
+                .as_flattened()
+                .get(j)
+                .copied()
+                .unwrap_or(0.0),
+        }
+    }
 }
 
 impl Default for Tables {

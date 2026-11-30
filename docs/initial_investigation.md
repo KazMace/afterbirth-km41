@@ -579,7 +579,7 @@ The phase runs from -1 to 1, so frequency = tab·22050; index 3072 is 65.4 Hz.
 `v = (((1*s)*(s*s))*55)*2` (the cube by the compiler's squaring loop; 55.0 at 0x10153A98, 2.0 at
 0x10153A80); `p = pow(2, 1/768)` (f64 `0x3F55555555555555`); `k = (v*(1/44100)) / pow(p, 3072)`
 (1/44100 at 0x10153AB0); `tab[i] = f32(pow(p, i)*k)`, all with the CRT pow 0x1002DDF0. The
-tune table at 0x10033F90 is i16[32].
+tune table at 0x10033F90 is i16[32] (read past by Tune 128..255, below).
 
 [C] task-199 (the note-on 0x10023E61..0x10023EBF, the 2.0 glide 0x100248EB..0x1002499E): the
 frequency is `65.406 Hz * 2^((i - 3072)/768)`, index `i = 64*(tuneTab + note + 12*up - 12*down)
@@ -588,6 +588,17 @@ below middle C at concert pitch (A = 440 Hz), MIDI note 36. The load `flt_101253
 checks no bound: the table's 6144 entries cover -48..+47 semitones from that C; the pattern
 reaches -12..+24 at Tune center (MIDI 24..60) and -24..+36 over the Tune range. A rising glide stops 1..11 units of `p` short (index one below, 1.56 cents
 flat; `docs/original_bugs.md` Q-5), a falling one reaches the target. `docs/midi.md` 5.3.
+
+[C] task-335 (`docs/original_bugs.md` OB-28): neither table read is bounded. The tune read
+(0x10023E88 `mov dl,[ebx+0C7Eh]`, 0x10023E90 `sar edx,2`, 0x10023EA1 `movsx edx,
+word_10033F90[edx*2]`) takes 0..63 for a Tune byte; entries 32..63 are the file's bytes at
+0x10033FD0..0x1003400F, sixteen addresses (0x10034070, 0x10023470, 0x100253A0, ...; the 303's
+vtable [G]) read as i16 halves. Both glide loads (`shr eax,4` at 0x10024014 and 0x10024983,
+`mov eax, flt_10125364[eax*4]` at 0x10024037 and 0x1002499E) take any u32 index: 6144..38911
+read FILT, which lies right after the pitch table (0x1012B364) and is built before any note;
+beyond it run-time state [G]. A file's step reaches past the table with a tone above about 36
+(`tuneTab + note + 12*up - 12*down` above 47; the tone byte is copied unchanged, up and down are
+bits). orb reads the table, then FILT, then 0.0 (`Tables::tb303_inc`).
 
 ### 6.2 DSP (Vintage engine, inline in 0x10023F10; per 64 samples, control values every 4 samples) [C]
 

@@ -287,9 +287,15 @@ fn static_tables_match_dll() {
     let f32s = |v: &[f32]| le_bytes(v, f32::to_le_bytes);
     let u16s = |v: &[u16]| le_bytes(v, u16::to_le_bytes);
     let i16s = |v: &[i16]| le_bytes(v, i16::to_le_bytes);
-    let tables: [(&str, u32, Vec<u8>); 17] = [
+    let tables: [(&str, u32, Vec<u8>); 18] = [
         ("LEVEL_STEP", 0x1014_F8E4, f32s(&[LEVEL_STEP])),
         ("TB303_TUNE", 0x1003_3F90, i16s(&TB303_TUNE)),
+        // and the 32 i16 the note-on reads past it (task-335)
+        (
+            "tb303::TUNE_TABLE",
+            0x1003_3F90,
+            i16s(&crate::tb303::TUNE_TABLE),
+        ),
         ("DIST_GRID", 0x1015_1AB8, f32s(DIST_GRID.as_flattened())),
         ("PCF_DECAY", 0x1003_32D0, f32s(&PCF_DECAY)),
         ("PCF_LENGTHS", 0x1003_3310, u16s(&PCF_LENGTHS)),
