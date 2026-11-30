@@ -336,8 +336,9 @@ fn a_mod_that_is_not_recrypted_is_an_error_naming_orb_recrypt() {
     assert_eq!(o.status.code(), Some(1), "{err}");
     assert!(err.contains("orb mod recrypt"), "{err}");
 
-    // and the option is gone from render, compare and play
-    for cmd in ["render", "compare", "play"] {
+    // and the option is gone from render and compare (`orb play` hands its arguments to
+    // orb-play, whose own tests check that, crates/orb-play/tests/args.rs)
+    for cmd in ["render", "compare"] {
         let o = orb()
             .arg(cmd)
             .arg(&named)

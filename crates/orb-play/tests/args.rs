@@ -54,3 +54,10 @@ fn missing_song_exits_1() {
 fn no_arguments_is_a_usage_error() {
     assert_eq!(play(&[]).status.code(), Some(2));
 }
+
+#[test]
+fn rb20ful_is_an_unknown_option() {
+    let out = play(&[&song(), "--rb20ful", "RB20FUL.DAT"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("--rb20ful"));
+}

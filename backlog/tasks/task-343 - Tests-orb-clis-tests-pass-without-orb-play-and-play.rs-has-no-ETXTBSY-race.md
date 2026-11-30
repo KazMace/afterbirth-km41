@@ -1,10 +1,11 @@
 ---
 id: TASK-343
 title: 'Tests: orb-cli''s tests pass without orb-play, and play.rs has no ETXTBSY race'
-status: To Do
+status: Done
 assignee:
   - '@agent-worker'
 created_date: '2026-11-30T13:38:00Z'
+updated_date: '2026-11-30T14:03:00Z'
 labels:
   - tests
   - cli
@@ -34,7 +35,29 @@ Check: run `cargo test -p orb-cli` with orb-play NOT built (e.g. `cargo clean -p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 cargo test -p orb-cli passes with no orb-play built (mods.rs no longer runs orb play; any --rb20ful coverage for play is in orb-play's tests)
-- [ ] #2 play.rs copies and runs executables without the ETXTBSY race (serialized or retried), checked by repeated runs, in Linux Docker if available
-- [ ] #3 cargo test --workspace, clippy and nightly fmt pass
+- [x] #1 cargo test -p orb-cli passes with no orb-play built (mods.rs no longer runs orb play; any --rb20ful coverage for play is in orb-play's tests)
+- [x] #2 play.rs copies and runs executables without the ETXTBSY race (serialized or retried), checked by repeated runs, in Linux Docker if available
+- [x] #3 cargo test --workspace, clippy and nightly fmt pass
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. mods.rs: loop over render and compare only; add orb-play args test for --rb20ful (exit 2).
+2. play.rs: one static Mutex held around every copy of an executable, the stub build (inside the copy lock) and every spawn; spawn also retries on ExecutableFileBusy.
+3. Verify: orb-cli tests with a fresh target dir with no orb-play; 30 runs of the play test; workspace tests, clippy, fmt. No Docker, so the Linux proof is left to CI.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Branch: worktree-agent-ab5b2920b2cf42ffa (rebased on d8b59e5). CI logs: mods.rs:348 loop ran orb play, which now execs orb-play (absent in the orb-cli-only job, exit 3); play.rs:117 ETXTBSY (fs::copy write fd inherited by a forked child of a parallel test).
+
+Review round 1 (send back): subject shortened to 72 characters; stub() comment says call only under exclusive(); criterion 2 has no Linux proof until the Linux CI run after the push (the supervisor checks it); the Mac loop was 30 runs of 5 tests each, all passed.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Fixed both CI failures, branch worktree-agent-ab5b2920b2cf42ffa. mods.rs now loops over render and compare only; orb-play has its own rb20ful_is_an_unknown_option test (exit 2). play.rs holds one static Mutex around every executable copy, the stub build and every spawn (stub() is documented as callable only under exclusive()), and also retries ExecutableFileBusy up to 20 times. Evidence: cargo test -p orb-cli in a fresh target dir with no orb-play passes (exit 0, no failing result); cargo test --workspace, clippy -D warnings and nightly fmt --check pass. Criterion 2 has NO Linux proof yet: ETXTBSY is Linux-only and Docker was not running, so the Linux CI run after the push is the proof, and the supervisor checks it. On the Mac, cargo test -p orb-cli --test play ran 30 times; each run has 5 tests and all 5 passed every time (30 of 30 runs ok), which shows no regression but nothing about the race.
+<!-- SECTION:FINAL_SUMMARY:END -->
