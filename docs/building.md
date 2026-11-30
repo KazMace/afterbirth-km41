@@ -22,7 +22,7 @@ Every OS has an amd64 and an arm64 variant:
 | `x86_64-apple-darwin`, `aarch64-apple-darwin` | `.tar.gz` | two packages, no universal binary (nor in the `.dmg`: one image per architecture, below) |
 
 A package is `OpenRB-338-<YYYY.MMDD.HHMM>-<target>.tar.gz|zip` holding a folder of the same
-name with `orb` (`orb.exe`), `OpenRB-338` (`OpenRB-338.exe`), `LICENSE` and `README.txt`. The
+name with `orb` (`orb.exe`), `orb-play` (`orb-play.exe`), `OpenRB-338` (`OpenRB-338.exe`), `LICENSE` and `README.txt`. The
 binaries are built with `--locked` and the `dist` profile (below).
 The Linux `.tar.gz` also holds `OpenRB-338.svg` (`assets/ui/app_icon.svg`) and `OpenRB-338.desktop`
 (task-178: the AppImage's entry, from `scripts/OpenRB-338.desktop.in`, with `@DIR@` in `Exec` and
@@ -110,17 +110,42 @@ than the About box. For a dev bundle that matters, build and wrap with the same 
 (`SOURCE_DATE_EPOCH=$(date +%s) cargo build --release -p orb-ui && SOURCE_DATE_EPOCH=...
 scripts/macos-dev-app.sh`), or read the version from the About box.
 
+### The binaries (task-296)
+
+| Binary | Crate | Audio output | On Linux needs |
+|---|---|---|---|
+| `orb` | `orb-cli` | none (no `orb-player`, no cpal) | nothing audio: it renders, compares, converts and prints on a server, in a container or in CI |
+| `orb-play` | `orb-play` | cpal, the default device | `libasound.so.2` to run, the ALSA headers (`libasound2-dev`) to build |
+| `OpenRB-338` | `orb-ui` | cpal | the same |
+
+`orb play ARGS...` runs the `orb-play` that sits in the same folder as the running `orb` (the
+path of `std::env::current_exe`, symlinks resolved, `orb-play.exe` on Windows) with ARGS
+unchanged and the standard streams inherited, and exits with its exit code. There is no PATH
+lookup, so an `orb-play` of another version is never run. Without the file `orb` prints
+`orb: error: orb play needs orb-play next to orb: <path> not found` and exits with code 3 (`orb`'s other codes:
+0 success, 1 a failed song or output, 2 a usage error). Ctrl+C reaches both programs from the
+terminal: `orb` ignores it and waits, `orb-play` stops and prints its exit line. Every package
+carries both programs in one folder (the `.tar.gz` and `.zip`, the installer's folder, the
+AppImage's `usr/bin`, the app's `Contents/MacOS`).
+
+Building `orb` alone (`cargo build -p orb-cli`) needs no ALSA headers; building the workspace
+(or `orb-play`, `orb-ui`, `orb-plugin`) does. `cargo tree -p orb-cli -i cpal` finds nothing, and
+the CI job `orb without audio libraries` checks that on a runner where `libasound2-dev` is not
+installed. `pages.yml` builds `-p orb-cli` only and installs no ALSA; `release.yml` installs it
+for the Linux package job (which builds `orb-play`, the UI and the plugin) but not for the
+AppImage job, whose `ui-art` step is built with `-p` and links no cpal.
+
 ### What may ship
 
 Decided by the user (2026-10-28): the built-in kit `assets/Standard.rbm` (the "Standard
 ReBirth" drum samples), embedded in both binaries, may ship in the public release packages:
 the `.tar.gz`, the `.zip`, the `.dmg`, and the later installer and AppImages.
 
-On Linux, both `orb` and OpenRB-338 link `libasound.so.2` (ALSA, package `libasound2`), so even
-`orb --help` fails without it. Crackling with `A buffer underrun or overrun occurred` many times a
+On Linux, `orb-play` and OpenRB-338 link `libasound.so.2` (ALSA, package `libasound2`), so even
+`orb-play --help` fails without it; `orb` links no audio library (task-296) and runs without it. Crackling with `A buffer underrun or overrun occurred` many times a
 second (issue #7, pipewire-alsa) means the device buffer is too small for the sound server's
 cycle; the output asks for 2048 frames (`BUFFER_FRAMES`, crates/orb-player/src/output.rs). Report
-the two lines `orb play SONG.rbs --seconds 10` prints (the start line with `buffer ... requested,
+the two lines `orb-play SONG.rbs --seconds 10` prints (the start line with `buffer ... requested,
 first callback ... frames` and the exit line with the callback sizes; Ctrl+C prints it too), and
 the sound server's quantum (`pw-top`). OpenRB-338's Options > Audio Output... window chooses the
 driver, the device, the sample rate and the buffer size (from the device's minimum to 8192 frames, 2048 by default), and
@@ -151,7 +176,7 @@ The Windows build of OpenRB-338 is a GUI-subsystem exe (task-111), see "The Wind
 
 | Script | Does |
 |---|---|
-| `scripts/build.sh TARGET` | builds `orb` and `OpenRB-338` (profile `dist`) for the target into `dist/<target>/bin/` |
+| `scripts/build.sh TARGET` | builds `orb`, `orb-play` and `OpenRB-338` (profile `dist`) for the target into `dist/<target>/bin/` |
 | `scripts/package.sh TARGET` | `build.sh`, then packs `dist/<target>/OpenRB-338-<YYYY.MMDD.HHMM>-<target>.tar.gz|zip` (`SKIP_BUILD=1` packs the existing `bin/`) |
 | `scripts/validate-plugin.sh [DIR]` | downloads the pinned pluginval and runs it on `OpenRB-338.vst3` in `DIR` (default `target/bundled`); exit 1 on a failure (below, "The plugin") |
 | `scripts/wasm-check.sh` | renders the corpus natively and on wasm32-wasip1 under the pinned wasmtime and requires equal SHA-256s; exit 1 on a difference (below, "The wasm build") |
@@ -164,7 +189,7 @@ The Windows build of OpenRB-338 is a GUI-subsystem exe (task-111), see "The Wind
 | `scripts/package-appimage.sh TARGET` | `build.sh` for a Linux target, then `dist/<target>/OpenRB-338-<YYYY.MMDD.HHMM>-<x86_64\|aarch64>.AppImage` with appimagetool (`SKIP_BUILD=1` uses the existing `bin/`) |
 | `scripts/appimage-pack.sh TOOL APPDIR OUT` | runs appimagetool (called by `package-appimage.sh`, in the build image off Linux; unpacks the tool with `unsquashfs` where the AppImage cannot be exec-ed) |
 | `scripts/appimage-smoke.sh APPIMAGE` | runs an AppImage in a stock `ubuntu:22.04` container: contents, no glibc bundled, `orb`, `--screenshot` under xvfb |
-| `scripts/macos-app.sh OUT_DIR UI [CLI]` | makes `OUT_DIR/OpenRB-338.app` from the binaries (Info.plist, icon, ad-hoc signature) |
+| `scripts/macos-app.sh OUT_DIR UI [CLI [PLAY]]` | makes `OUT_DIR/OpenRB-338.app` from the binaries (Info.plist, icon, ad-hoc signature) |
 | `scripts/macos-dev-app.sh` | wraps `target/release/OpenRB-338` into `target/OpenRB-338.app` for everyday runs |
 | `scripts/version.sh` | prints the version `YYYY.MMDD.HHMM` (the UTC build time from `SOURCE_DATE_EPOCH`, to the minute); `--time` the full time, `--epoch v2026.1028.1930` the `SOURCE_DATE_EPOCH` of a release tag |
 | `scripts/release-env.sh` | prints the build environment all packages of a release share (`SOURCE_DATE_EPOCH`, `ORB_BUILD_BRANCH`) |
@@ -682,8 +707,13 @@ Actions are pinned to a commit SHA (the version in a comment). No workflow uses 
     inputs of the tests; AGENTS.md) skip when those are absent (checked locally with all of them unset). The
     synthetic recrypt tests (`crates/rbm/tests/recrypt_python.rs`, which run `tools/rbm.py`)
     need none of them.
-    Linux installs `libasound2-dev` first. The Windows x86_64 job installs LLVM first
+    Linux installs `libasound2-dev` first (the workspace builds `orb-play`, `orb-ui` and the plugin, which link cpal). The Windows x86_64 job installs LLVM first
     (`scripts/install-llvm-windows.sh`, bindgen for the ASIO build, "ASIO on Windows x86_64").
+  - `orb without audio libraries` (task-296) on `ubuntu-latest`, with no `libasound2-dev`:
+    checks that `cargo tree -p orb-cli -i cpal` finds nothing, then builds and tests `-p orb-cli`
+    alone and runs `orb render` on a committed song. This is what keeps `orb` free of the
+    audio libraries (the `orb play` tests there use a stub `orb-play`; the real one is built and
+    tested by the `test` jobs).
   - `plugin validators` (task-204) on `ubuntu-22.04` and `macos-latest`: bundles the plugin and
     runs `scripts/validate-plugin.sh` (pluginval) and `scripts/test-pkg-scripts.sh` (the macOS
     plugin installer's preinstall script; see "The plugin").
@@ -1107,7 +1137,7 @@ toolchain. The AppDir:
 | `AppRun` | runs `usr/bin/OpenRB-338`; runs the bundled CLI when the AppImage is started through a symlink named `orb` or with `--orb` as the first argument |
 | `OpenRB-338.desktop` (and `usr/share/applications/`) | `Name=OpenRB-338`, `Exec=OpenRB-338 %f`, `Categories=AudioVideo;Audio;Music;`, `StartupWMClass=OpenRB-338` (the app id the window sets, so Wayland and X11 shells match the window to the entry) |
 | `OpenRB-338.png`, `.DirIcon`, `usr/share/icons/hicolor/{16,32,64,128,256,512}.../apps/OpenRB-338.png` | `assets/ui/app_icon.svg` rendered by `ui-art iconset` |
-| `usr/bin/OpenRB-338`, `usr/bin/orb` | the two programs (RUNPATH `$ORIGIN/../lib`) |
+| `usr/bin/OpenRB-338`, `usr/bin/orb`, `usr/bin/orb-play` | the three programs (RUNPATH `$ORIGIN/../lib`) |
 | `usr/lib/libxkbcommon.so.0`, `libxkbcommon-x11.so.0`, `libxcb-xkb.so.1` | the bundled X11 keyboard libraries (RUNPATH `$ORIGIN`), added by `appimage-pack.sh` |
 | `LICENSE`, `usr/share/doc/OpenRB-338/LICENSE` | GPL-3.0-only |
 
@@ -1121,7 +1151,7 @@ aarch64 AppImage in an `ubuntu:22.04` container, under `--appimage-extract-and-r
 symlink named `orb` printed the same help as `--orb --help`. The `.tar.gz` stays for anyone who
 wants a plain `orb` without the AppImage.
 
-**What is bundled and why (task-166).** `OpenRB-338`, `orb` and three libraries in `usr/lib`:
+**What is bundled and why (task-166).** `OpenRB-338`, `orb`, `orb-play` (task-296) and three libraries in `usr/lib`:
 `libxkbcommon.so.0`, `libxkbcommon-x11.so.0` and `libxcb-xkb.so.1`. Both binaries are Rust with
 the C parts (the vendored libvorbis) linked in statically, and the rest of the system set below
 must come from the host (a bundled `libasound`, GL or X11 would have to match the host's sound
@@ -1153,7 +1183,7 @@ or `libdl`, and its container does not install the three libraries (it fails whe
 - glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and newer; the most recent symbol the
   programs use is `GLIBC_2.35`, see "What may ship"; both architectures);
 - `libasound.so.2` (`libasound2` on Debian and Ubuntu, `alsa-lib` on Fedora and Arch): without
-  it even `orb --help` fails; a PipeWire or PulseAudio system has the ALSA plugins for it;
+  it OpenRB-338 and `orb-play` fail (`orb` does not need it); a PipeWire or PulseAudio system has the ALSA plugins for it;
 - for the window: X11 (`libxcursor1`, `libxrandr2`, `libxi6`; the X11 libraries are loaded at
   run time; the keyboard libraries are bundled) or Wayland (`libwayland-client0`), and
   a graphics driver, Vulkan or OpenGL, either one. The window is drawn by wgpu, whose backends
@@ -1518,10 +1548,10 @@ device is reported and the loop continues). So orb does not stop at an error:
 `HostUnavailable` and `StreamInvalidated`. Every other error kind (`Xrun`, `RealtimeDenied`,
 `DeviceChanged` and `DeviceBusy` too) never fails on its own; it fails the stream only when the
 data callback then stays silent for 500 ms. A silent stop with no error reported at all is not
-detected. `orb play` then ends with the reason; OpenRB-338 shows it once in the message box. The
+detected. `orb-play` then ends with the reason; OpenRB-338 shows it once in the message box. The
 UI checks on every frame it repaints (during playback), so a device lost while it is idle is
 reported on the next frame. Errors are logged at most once per second, with a count; the count
-held back at the end of a burst is logged by the poller (`orb play`, the UI) a second later.
+held back at the end of a burst is logged by the poller (`orb-play`, the UI) a second later.
 
 Under WSL the audio goes through WSLg's PulseAudio, reached through ALSA: the default ALSA
 device needs the pulse plugin (Debian and Ubuntu: `libasound2-plugins`). That plugin is known

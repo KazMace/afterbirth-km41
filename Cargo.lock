@@ -3480,7 +3480,6 @@ dependencies = [
  "ctrlc",
  "flacenc",
  "orb-engine",
- "orb-player",
  "orb-testkit",
  "rbm",
  "rbs",
@@ -3501,6 +3500,17 @@ dependencies = [
  "rbs",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "orb-play"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ctrlc",
+ "orb-cli",
+ "orb-engine",
+ "orb-player",
 ]
 
 [[package]]

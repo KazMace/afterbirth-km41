@@ -40,7 +40,7 @@ pub const STANDARD_RATES: [u32; 11] = [
 
 /// What to open: the driver, the device, the rate and the buffer. The default is the platform's
 /// first driver, the system default device, the device's default rate and 2048 frames, which is
-/// what `orb play` opens.
+/// what `orb-play` opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     /// The driver's name ([`drivers`]); `None`: the platform's default host.
@@ -73,7 +73,7 @@ pub struct DeviceRef {
 }
 
 impl Request {
-    /// Whether this is the request `orb play` makes (everything default). Only that one falls
+    /// Whether this is the request `orb-play` makes (everything default). Only that one falls
     /// back to the device's default buffer when the device refuses the size
     /// ([`crate::output::open`]); any other request that fails is reported.
     pub fn is_default(&self) -> bool {

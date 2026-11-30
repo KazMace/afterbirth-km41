@@ -135,9 +135,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/web-index/mods.part
           key: web-index-mods-${{ hashFiles('crates/orb-cli/src/webindex.rs', 'crates/orb-cli/src/info.rs', 'crates/orb-cli/src/mods.rs', 'crates/orb-cli/src/render.rs', 'crates/orb-cli/src/fs.rs', 'crates/orb-cli/src/lib.rs', 'crates/orb-engine/src/**', 'crates/rbs/src/**', 'crates/rbm/src/**', 'Cargo.lock') }}-${{ env.MODS_COMMIT }}
-      # cpal (orb-player, under orb-cli) links ALSA: the same headers as ci.yml and release.yml.
-      - name: Install ALSA
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      # orb-cli links no audio library (orb play runs orb-play, task-296): no ALSA headers.
       - name: Build orb
         run: cargo build --locked --release -p orb-cli
       # On a miss: the collection at that commit, shallow (a blobless clone does not help:

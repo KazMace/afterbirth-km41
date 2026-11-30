@@ -1382,14 +1382,14 @@ is one more entry.
     new default (a short gap, the song goes on, the status line says so; `Controller::poll`).
     A named device that disappears reopens on System default with a status-line note.
   - **Sample rate:** "Device default" first (the engine's 44.1 kHz when the device offers it,
-    else the device's own rate with orb resampling, as `orb play` does), then the rates of
+    else the device's own rate with orb resampling, as `orb-play` does), then the rates of
     `devices::STANDARD_RATES` that the device's configurations hold. A chosen rate is a request:
     the engine runs at 44.1 kHz and orb resamples to it.
   - **Buffer size:** from the device's own minimum to 8192 frames, clamped into its range
     (`devices::buffer_sizes`: the minimum itself first, then the powers of two above it; a device
     with one fixed size lists just it; one that states no range, the powers of two from 64), so
     small sizes can be tried and the underrun counter watched; 2048 by default, which is
-    `orb play`'s size (task-176). Each entry carries its time at the stream's rate, with one
+    `orb-play`'s size (task-176). Each entry carries its time at the stream's rate, with one
     decimal: "2048 frames (46.4 ms)" at 44.1 kHz (`devices::latency_ms`). That is the buffer
     only: a control change can come up to one 1024-frame engine step (about 23 ms) later on top
     of it. The size asked for is the size opened: there is no automatic
@@ -1415,7 +1415,7 @@ is one more entry.
     that is missing at the start opens System default, with a status-line note and the saved
     choice kept for the next start; the app without any working output runs silent and tries
     the system default again every two seconds.
-  - Not in a plugin's editor. `orb play` is unchanged: System default, 2048 frames, no options.
+  - Not in a plugin's editor. `orb-play` is unchanged: System default, 2048 frames, no options.
 
 - **The Edit menu** (orb's own commands). Cut, Copy, Paste, Duplicate and Clear Pattern act
   on the **target pattern** (task-290, `App::pattern_target`): the pattern shown by the pattern

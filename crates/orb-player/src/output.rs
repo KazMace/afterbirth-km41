@@ -656,7 +656,7 @@ impl CallbackStats {
 }
 
 impl CallbackSnapshot {
-    /// The exit line of `orb play`: the callback sizes and the longest callback.
+    /// The exit line of `orb-play`: the callback sizes and the longest callback.
     pub fn summary(&self) -> String {
         if self.calls == 0 {
             return "no audio callback ran".into();
@@ -769,7 +769,7 @@ fn build<T: SizedSample + FromSample<f32>>(
         .map_err(|e| err("the output stream", e))
 }
 
-/// Plays `audio` through the default output device (what `orb play` does).
+/// Plays `audio` through the default output device (what `orb-play` does).
 pub fn start(audio: Audio) -> Result<Stream, Error> {
     open(audio, &Request::default()).map_err(|r| r.error)
 }

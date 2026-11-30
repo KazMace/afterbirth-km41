@@ -60,8 +60,8 @@ case $target in
 esac
 
 case $target in
-    *-windows-*) run="OpenRB-338.exe (the app) and orb.exe (the command line)" ;;
-    *) run="OpenRB-338 (the app) and orb (the command line)" ;;
+    *-windows-*) run="OpenRB-338.exe (the app), orb.exe (the command line) and orb-play.exe (its player)" ;;
+    *) run="OpenRB-338 (the app), orb (the command line) and orb-play (its player)" ;;
 esac
 cat > "$stage/README.txt" <<EOF
 OpenRB-338 $version ($target)
@@ -69,10 +69,12 @@ OpenRB-338 $version ($target)
 A reimplementation of the audio engine of Propellerhead ReBirth RB-338 2.01.
 
 This package holds $run.
-Neither needs any file of the original program: the standard drum kit is built in.
+None needs any file of the original program: the standard drum kit is built in.
+Keep orb-play in the folder of orb: 'orb play' runs it from there.
 
   orb render SONG.rbs -o SONG.flac    render a song to FLAC, Ogg Vorbis or WAV
   orb --help                          all commands
+  orb-play SONG.rbs                   play a song (also: orb play SONG.rbs)
   OpenRB-338                          the desktop UI
 
 The binaries are not signed (docs/building.md says what the system shows for that).

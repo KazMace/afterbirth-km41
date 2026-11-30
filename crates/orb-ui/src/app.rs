@@ -125,7 +125,7 @@ pub struct App {
     /// How many times each kind of repeating error was notified (`App::notify`).
     pub(crate) notified: std::collections::HashMap<String, u32>,
     /// The audio stream's health (None: no stream), checked every frame: a lost device or a
-    /// stall is reported once (`App::check_audio`), as in `orb play` (task-139).
+    /// stall is reported once (`App::check_audio`), as in `orb-play` (task-139).
     #[cfg(not(target_arch = "wasm32"))]
     pub audio_health: Option<orb_player::output::Health>,
     /// The owner of the output stream (the standalone app; `None` in a plugin, in the tests

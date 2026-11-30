@@ -39,7 +39,7 @@ version=$("$root/scripts/version.sh")
 
 [ -n "${SKIP_BUILD:-}" ] || "$root/scripts/build.sh" "$target"
 bin=$dist/$target/bin
-for f in OpenRB-338 orb; do
+for f in OpenRB-338 orb orb-play; do
     [ -f "$bin/$f" ] || { echo "missing $bin/$f (run scripts/build.sh $target)" >&2; exit 1; }
 done
 
@@ -61,14 +61,14 @@ if [ -z "${APPIMAGETOOL:-}" ]; then
     chmod +x "$tool"
 fi
 
-# The AppDir. The two programs and their metadata go in; appimage-pack.sh adds the three X11
+# The AppDir. The three programs and their metadata go in; appimage-pack.sh adds the three X11
 # keyboard libraries on the Linux side (task-166). Nothing else is bundled (the host provides
 # glibc, libasound, X11 or Wayland and the GL or Vulkan driver; docs/building.md).
 appdir=$dist/$target/OpenRB-338.AppDir
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" "$appdir/usr/share/doc/OpenRB-338"
-cp "$bin/OpenRB-338" "$bin/orb" "$appdir/usr/bin/"
-chmod 755 "$appdir/usr/bin/OpenRB-338" "$appdir/usr/bin/orb"
+cp "$bin/OpenRB-338" "$bin/orb" "$bin/orb-play" "$appdir/usr/bin/"
+chmod 755 "$appdir/usr/bin/OpenRB-338" "$appdir/usr/bin/orb" "$appdir/usr/bin/orb-play"
 cp "$root/LICENSE" "$appdir/LICENSE"
 cp "$root/LICENSE" "$appdir/usr/share/doc/OpenRB-338/LICENSE"
 

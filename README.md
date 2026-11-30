@@ -48,7 +48,8 @@ and Windows.
 - **`orb`, a command-line tool,** to work with songs and mods from the terminal:
   - `orb render`: render a song's loop to WAV, FLAC or Ogg, far faster than real time (a
     five-minute song takes about a second and a half);
-  - `orb play`: play a song without the UI;
+  - `orb-play` (also `orb play`, which runs it from the folder of `orb`): play a song without
+    the UI. `orb` itself uses no audio output, so it runs on a server or in a container;
   - `orb info`: print a song's facts (format, title, mod, tempo, loop), also as JSON;
   - `orb to-json` and `orb from-json`: a song as readable, editable JSON and back
     (`orb help song-json`);

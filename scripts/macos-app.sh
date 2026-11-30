@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Makes OpenRB-338.app from the UI binary (and optionally the CLI binary) (task-110).
 #
-#   scripts/macos-app.sh OUT_DIR UI_BINARY [CLI_BINARY]
+#   scripts/macos-app.sh OUT_DIR UI_BINARY [CLI_BINARY [PLAY_BINARY]]
 #
 # OUT_DIR/OpenRB-338.app gets:
 #   Contents/MacOS/OpenRB-338      the UI (CFBundleExecutable)
 #   Contents/MacOS/orb             the CLI, if given
+#   Contents/MacOS/orb-play        its player (`orb play` runs it), if given
 #   Contents/Resources/OpenRB-338.icns   the app_icon part, rendered by `ui-art iconset`
 #   Contents/Info.plist
 # and is signed ad hoc (`codesign -s -`; orb first, then the bundle, whose seal covers both):
@@ -26,9 +27,10 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-out=${1:?usage: scripts/macos-app.sh OUT_DIR UI_BINARY [CLI_BINARY]}
-ui=${2:?usage: scripts/macos-app.sh OUT_DIR UI_BINARY [CLI_BINARY]}
+out=${1:?usage: scripts/macos-app.sh OUT_DIR UI_BINARY [CLI_BINARY [PLAY_BINARY]]}
+ui=${2:?usage: scripts/macos-app.sh OUT_DIR UI_BINARY [CLI_BINARY [PLAY_BINARY]]}
 cli=${3:-}
+play=${4:-}
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(date +%s)}
 version=$("$root/scripts/version.sh")   # 2026.1028.1930
 build=$version
@@ -45,6 +47,10 @@ chmod 755 "$app/Contents/MacOS/OpenRB-338"
 if [ -n "$cli" ]; then
     cp -p "$cli" "$app/Contents/MacOS/orb"
     chmod 755 "$app/Contents/MacOS/orb"
+fi
+if [ -n "$play" ]; then
+    cp -p "$play" "$app/Contents/MacOS/orb-play"
+    chmod 755 "$app/Contents/MacOS/orb-play"
 fi
 
 # The icon: the committed app_icon part at the iconset sizes (16 to 1024), then iconutil.
@@ -111,6 +117,9 @@ plutil -lint "$app/Contents/Info.plist" >/dev/null
 # whose seal covers both executables. No --deep.
 if [ -n "$cli" ]; then
     codesign --force --sign - "$app/Contents/MacOS/orb"
+fi
+if [ -n "$play" ]; then
+    codesign --force --sign - "$app/Contents/MacOS/orb-play"
 fi
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"

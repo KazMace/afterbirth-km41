@@ -72,12 +72,13 @@ ls -A squashfs-root
 desktop-file-validate squashfs-root/OpenRB-338.desktop && echo "desktop entry valid"
 find squashfs-root/usr/share/icons -name "*.png" | sort
 test -s squashfs-root/LICENSE
-echo "== ELF files (OpenRB-338, orb and the three keyboard libraries are expected)"
+echo "== ELF files (OpenRB-338, orb, orb-play and the three keyboard libraries are expected)"
 find squashfs-root -type f -exec sh -c "head -c4 \"\$1\" | grep -q ELF && echo \"\$1\"" _ {} \; \
     | sort | tee /tmp/elf.txt
 cat > /tmp/elf.want <<WANT
 squashfs-root/usr/bin/OpenRB-338
 squashfs-root/usr/bin/orb
+squashfs-root/usr/bin/orb-play
 squashfs-root/usr/lib/libxcb-xkb.so.1
 squashfs-root/usr/lib/libxkbcommon-x11.so.0
 squashfs-root/usr/lib/libxkbcommon.so.0
@@ -94,6 +95,7 @@ for f in $(cat /tmp/elf.txt); do
 done
 readelf -d squashfs-root/usr/bin/OpenRB-338 | grep -q "RUNPATH.*\[\$ORIGIN/../lib\]"
 readelf -d squashfs-root/usr/bin/orb | grep -q "RUNPATH.*\[\$ORIGIN/../lib\]"
+readelf -d squashfs-root/usr/bin/orb-play | grep -q "RUNPATH.*\[\$ORIGIN/../lib\]"
 for f in squashfs-root/usr/lib/*.so.*; do
     readelf -d "$f" | grep -q "RUNPATH.*\[\$ORIGIN\]"
 done

@@ -1,4 +1,4 @@
-//! The library behind the `orb` command line tool: what `orb render`, `orb compare` and `orb play`
+//! The library behind the `orb` command line tool: what `orb render`, `orb compare` and `orb-play`
 //! share, and what the UI's menu (task-047) reuses so that its export writes the file `orb render`
 //! writes: the song loader, the mod lookup, the renderer and the encoders.
 

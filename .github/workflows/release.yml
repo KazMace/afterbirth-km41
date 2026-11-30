@@ -1,4 +1,4 @@
-# Builds the packages of orb (the CLI) and OpenRB-338 (the UI) for the six targets on native
+# Builds the packages of orb (the CLI, with orb-play, its player) and OpenRB-338 (the UI) for the six targets on native
 # runners and uploads them as workflow artifacts (task-108). Runs on a release tag (v*), by
 # hand, or for a pull request. Needs no secret, and fetches no Propellerhead file: the standard
 # mod is in the repository (assets/Standard.rbm). The draft release, the installers, the .dmg
@@ -106,7 +106,7 @@ jobs:
         with:
           ref: ${{ env.BUILD_REF }}
           fetch-depth: 0
-      - name: Install the ALSA headers (cpal)
+      - name: Install the ALSA headers (cpal, for orb-play, OpenRB-338 and the plugin)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - name: Install LLVM (bindgen of asio-sys, the ASIO build; task-193)
@@ -271,10 +271,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.BUILD_REF }}
-      - name: Install the ALSA headers (ui-art links the workspace's cpal) and the keyboard libraries to bundle
+      # ui-art is built with -p: it links no cpal, so no ALSA headers (the binaries are the
+      # package job's)
+      - name: Install the keyboard libraries to bundle
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev libxkbcommon-x11-0 patchelf
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 patchelf
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: bin-${{ matrix.target }}

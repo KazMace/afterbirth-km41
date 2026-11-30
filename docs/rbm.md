@@ -796,7 +796,7 @@ the DAT (`crates/orb-cli/tests/corpus_mods.rs`). `tools/rbm.py` decodes with eac
 
 At the user's request, once mods can be recrypted `RB20FUL.DAT` goes to `orb mod recrypt` alone:
 
-- `orb render`, `orb compare` and `orb play` have no `--rb20ful` and do not read `ORB_RB20FUL`; only
+- `orb render`, `orb compare` and `orb-play` have no `--rb20ful` and do not read `ORB_RB20FUL`; only
   `orb mod recrypt` has them (it searches: the option, `ORB_RB20FUL`, an `RB20FUL.DAT` in the input
   mod's folder or its parent, next to the binary, the Windows install folders). `crates/rbm` keeps the
   general descrambler (`KeyTable::read`) for recrypt's own use.
@@ -1114,7 +1114,7 @@ was shown is that the samples the app plays from the standard mod give the built
 `crates/rbm/src/standard.rs` embeds `assets/Standard.rbm` (`include_bytes!`, `EMBEDDED`):
 `builtin_samples()` loads its 46 samples once (`Rbm::load_all_samples` with the embedded key
 window), `builtin_file(name)` gives any of its files (the UI's splash). `orb render`, `orb compare`,
-`orb play` and OpenRB-338 (the panel, the 808's mod window `App::mod_view`, the export) use it and
+`orb-play` and OpenRB-338 (the panel, the 808's mod window `App::mod_view`, the export) use it and
 read no file for the kit: `--standard-mod` and `RB_STANDARD_MOD` (task-036's lookup: the option, the
 variable, `Standard.rbm` next to the binary, a "ReBirth Standard Kit" mod in the mod folder) are
 gone (a decision of task-067: the kit is part of orb, like its tables; another kit is a song mod).

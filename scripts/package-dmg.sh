@@ -10,7 +10,7 @@
 #
 # Builds the target with scripts/build.sh first (on a Mac only); SKIP_BUILD=1 uses the binaries
 # already in dist/<target>/bin/ (release.yml downloads them from the macOS package job). The
-# CLI sits in the bundle, at OpenRB-338.app/Contents/MacOS/orb: dragging the app to
+# CLI sits in the bundle, at OpenRB-338.app/Contents/MacOS/orb (orb-play next to it): dragging the app to
 # Applications installs both, the bundle's ad-hoc seal covers both (orb is signed first), and `orb`
 # goes on PATH with one `ln -s` (README.txt). A second file next to the app would be left
 # behind by the drag.
@@ -33,7 +33,7 @@ if [ -z "${SKIP_BUILD:-}" ]; then
     "$root/scripts/build.sh" "$target"
 fi
 
-for b in orb OpenRB-338; do
+for b in orb orb-play OpenRB-338; do
     [ -f "$out/bin/$b" ] || { echo "missing $out/bin/$b" >&2; exit 1; }
     archs=$(lipo -archs "$out/bin/$b")
     [ "$archs" = "$arch" ] || { echo "$b is not $arch only: $archs" >&2; exit 1; }
@@ -42,7 +42,7 @@ done
 stage=$out/stage
 rm -rf "$stage"
 mkdir -p "$stage"
-"$root/scripts/macos-app.sh" "$stage" "$out/bin/OpenRB-338" "$out/bin/orb"
+"$root/scripts/macos-app.sh" "$stage" "$out/bin/OpenRB-338" "$out/bin/orb" "$out/bin/orb-play"
 ln -s /Applications "$stage/Applications"
 cp "$root/LICENSE" "$stage/LICENSE"
 cat > "$stage/README.txt" <<EOF
@@ -68,10 +68,12 @@ installer, OpenRB-338-Plugins-$version-$target.pkg, from the same release. It is
 /Library/Audio/Plug-Ins/VST3, and its first page says how to open it and how to remove the
 plugin (delete that bundle).
 
-The command line tool orb is inside the app. To use it from a terminal:
+The command line tool orb is inside the app, with its player orb-play next to it ("orb play" runs
+it from orb's own folder, through the link too). To use it from a terminal:
     sudo ln -s /Applications/OpenRB-338.app/Contents/MacOS/orb /usr/local/bin/orb
     orb render SONG.rbs -o SONG.flac    render a song to FLAC, Ogg Vorbis or WAV
     orb --help                          all commands
+    orb play SONG.rbs                   play a song
 
 Licensed under the GNU General Public License, version 3 only (GPL-3.0-only; see LICENSE).
 EOF

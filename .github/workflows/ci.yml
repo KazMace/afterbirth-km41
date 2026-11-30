@@ -62,6 +62,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # the workspace builds orb-play, orb-ui and orb-plugin, which link cpal
       - name: Install the ALSA headers (cpal)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
@@ -72,6 +73,34 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
+
+  cli:
+    # orb builds, tests and renders on a Linux machine with no audio libraries (task-296): the
+    # job installs no libasound2-dev, and builds orb-cli alone (-p), which has no cpal.
+    # orb play needs orb-play, which is not built here (it is tested in the test job).
+    name: orb without audio libraries (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cli
+      - name: orb-cli has no cpal
+        run: |
+          # the whole tree is listed first, so a cargo error fails the step; only then is it
+          # searched for cpal
+          cargo tree -p orb-cli --locked --prefix none > "$RUNNER_TEMP/orb-cli-tree.txt"
+          if grep -q '^cpal ' "$RUNNER_TEMP/orb-cli-tree.txt"; then
+            echo "orb-cli depends on cpal" >&2
+            exit 1
+          fi
+          pkg-config --exists alsa && echo "libasound is installed on this runner" || echo "no libasound"
+      - run: cargo build --locked --release -p orb-cli
+      - run: cargo test --locked --no-fail-fast -p orb-cli
+      - name: orb render on a test song
+        run: |
+          target/release/orb render tests/songs/diag/songs/303_saw_lowcut.rbs -o "$RUNNER_TEMP/out.flac"
+          test -s "$RUNNER_TEMP/out.flac"
 
   plugin:
     # The plugin bundle (task-204): bundled as in docs/building.md, then pluginval on the .vst3

@@ -4,7 +4,7 @@
 ;   VERSION   YYYY.MMDD.HHMM, the build time (scripts/version.sh)
 ;   ARCH      x64 or arm64 (names the file, the title and the registry entry; the binaries
 ;             are those of the target the script was given)
-;   BINDIR    the folder with OpenRB-338.exe and orb.exe (dist/<target>/bin)
+;   BINDIR    the folder with OpenRB-338.exe, orb.exe and orb-play.exe (dist/<target>/bin)
 ;   STAGEDIR  the folder with LICENSE.txt and README.txt (CRLF)
 ;   PATHPS1   scripts/installer/path.ps1
 ;   PLUGINDIR the folder with OpenRB-338.vst3 (a folder)
@@ -101,18 +101,20 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-only"
 
 ; ---------------------------------------------------------------------------------------------
 
-; A running OpenRB-338.exe or orb.exe cannot be overwritten or deleted. Opening the file for
+; A running OpenRB-338.exe, orb.exe or orb-play.exe cannot be overwritten or deleted. Opening the file for
 ; writing fails while a program runs from it (a sharing violation), so that is the check; it
 ; changes nothing. EnsureClosed asks the user to close the program (Retry); under /S, or on
 ; Cancel, it sets the exit code 5 and aborts before anything is changed.
 !macro LockFunctions UN
   Function ${UN}CheckLocked
     StrCpy $0 0
-    ${ForEach} $2 1 2 + 1
+    ${ForEach} $2 1 3 + 1
       ${If} $2 == 1
         StrCpy $3 "$INSTDIR\${NAME}.exe"
-      ${Else}
+      ${ElseIf} $2 == 2
         StrCpy $3 "$INSTDIR\orb.exe"
+      ${Else}
+        StrCpy $3 "$INSTDIR\orb-play.exe"
       ${EndIf}
       ${If} ${FileExists} $3
         ClearErrors
@@ -130,9 +132,9 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-only"
     retry:
     Call ${UN}CheckLocked
     ${If} $0 == 1
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${NAME} or orb is running from $INSTDIR.$\r$\nClose it, then choose Retry." /SD IDCANCEL IDRETRY retry
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${NAME}, orb or orb-play is running from $INSTDIR.$\r$\nClose it, then choose Retry." /SD IDCANCEL IDRETRY retry
       SetErrorLevel 5
-      Abort "${NAME} or orb is running from $INSTDIR: close it and run this again (exit code 5)."
+      Abort "${NAME}, orb or orb-play is running from $INSTDIR: close it and run this again (exit code 5)."
     ${EndIf}
   FunctionEnd
 !macroend
@@ -196,6 +198,7 @@ Section "${NAME} and orb" SecApp
   SetOutPath "$INSTDIR"
   File "${BINDIR}\${NAME}.exe"
   File "${BINDIR}\orb.exe"
+  File "${BINDIR}\orb-play.exe"
   File "${STAGEDIR}\LICENSE.txt"
   File "${STAGEDIR}\README.txt"
   !ifdef NOTICES
@@ -264,7 +267,7 @@ Section /o "Add orb to the PATH" SecPath
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "The app ${NAME}.exe and the command line tool orb.exe."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "The app ${NAME}.exe, the command line tool orb.exe and its player orb-play.exe."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} "A shortcut to ${NAME} in the Start menu of all users."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "A shortcut to ${NAME} on the desktop of all users."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecVst3} "The VST3 instrument ${VST3_NAME}, in the common VST3 folder (Program Files\Common Files\VST3). Rescan plugins in your host."
@@ -337,6 +340,7 @@ Section "Uninstall"
   Delete "$DESKTOP\${NAME}.lnk"
   Delete "$INSTDIR\${NAME}.exe"
   Delete "$INSTDIR\orb.exe"
+  Delete "$INSTDIR\orb-play.exe"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\README.txt"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
@@ -347,6 +351,7 @@ Section "Uninstall"
   ; a file that could not be deleted keeps the entry in Apps, so the uninstall can be repeated
   ${If} ${FileExists} "$INSTDIR\${NAME}.exe"
   ${OrIf} ${FileExists} "$INSTDIR\orb.exe"
+  ${OrIf} ${FileExists} "$INSTDIR\orb-play.exe"
     SetErrorLevel 6
     MessageBox MB_OK|MB_ICONEXCLAMATION "Some files in $INSTDIR could not be deleted. The uninstall entry stays: close what uses them and uninstall again." /SD IDOK
     Abort "Files could not be deleted (exit code 6)."

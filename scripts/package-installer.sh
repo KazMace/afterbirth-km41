@@ -34,7 +34,7 @@ version=$("$root/scripts/version.sh")
 
 [ -n "${SKIP_BUILD:-}" ] || "$root/scripts/build.sh" "$target"
 bin=$dist/$target/bin
-for f in OpenRB-338.exe orb.exe; do
+for f in OpenRB-338.exe orb.exe orb-play.exe; do
     [ -f "$bin/$f" ] || { echo "missing $bin/$f (run scripts/build.sh $target)" >&2; exit 1; }
 done
 plugins=$dist/$target/plugins
@@ -61,10 +61,12 @@ OpenRB-338 $version ($arch)
 A reimplementation of the audio engine of Propellerhead ReBirth RB-338 2.01.
 It needs no file of the original program: the standard drum kit is built in.
 
-OpenRB-338.exe is the desktop app (Start menu: OpenRB-338). orb.exe is the command line tool:
+OpenRB-338.exe is the desktop app (Start menu: OpenRB-338). orb.exe is the command line tool, and orb-play.exe
+the player that "orb play" runs (keep it next to orb.exe):
 
   orb render SONG.rbs -o SONG.flac    render a song to FLAC, Ogg Vorbis or WAV
   orb --help                          all commands
+  orb-play SONG.rbs                   play a song (also: orb play SONG.rbs)
 
 To run orb from any folder, add this folder to your PATH: run the installer again with "Add orb to
 the PATH" ticked, or add it in Settings > System > About > Advanced system settings > Environment
@@ -97,7 +99,7 @@ crlf "$stage/readme.in" "$stage/README.txt"
 rm "$stage/readme.in"
 # NSIS stores the time of every file it packs: copy all of them here and give them the build
 # time, so two runs of one build make the same installer (BSD date -r, GNU date -d)
-cp "$bin/OpenRB-338.exe" "$bin/orb.exe" "$root/scripts/installer/path.ps1" "$stage/"
+cp "$bin/OpenRB-338.exe" "$bin/orb.exe" "$bin/orb-play.exe" "$root/scripts/installer/path.ps1" "$stage/"
 # the plugin bundle (task-237): a .vst3 folder on Windows
 mkdir "$stage/plugins"
 cp -R "$plugins/OpenRB-338.vst3" "$stage/plugins/"

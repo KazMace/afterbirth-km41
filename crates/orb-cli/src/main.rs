@@ -1,14 +1,15 @@
 //! The `orb` command line tool: renders an `.rbs` song to audio (`orb render`), compares renders
 //! with their references (`orb compare`), plays a song through the audio output with the
-//! real-time player (`orb play`), prints a song's metadata (`orb info`), rewrites a mod to need no
-//! RB20FUL.DAT (`orb mod recrypt`), and builds the standard mod, the built-in kit and panel as a
-//! mod (`orb mod pack-standard`). orb embeds that mod (`assets/Standard.rbm`) and takes the
-//! built-in drum samples from it. `orb mod unpack` and `orb mod pack` turn a recrypted mod into a
-//! folder of its files with a mod.toml and back.
+//! real-time player (`orb play`, which runs `orb-play` from its own folder), prints a song's
+//! metadata (`orb info`), rewrites a mod to need no RB20FUL.DAT (`orb mod recrypt`), and builds the
+//! standard mod, the built-in kit and panel as a mod (`orb mod pack-standard`). orb embeds that mod
+//! (`assets/Standard.rbm`) and takes the built-in drum samples from it. `orb mod unpack` and `orb
+//! mod pack` turn a recrypted mod into a folder of its files with a mod.toml and back.
 //!
 //! Exit codes: 0 success, 1 the song or the output failed (unreadable, invalid, not writable)
 //! or, for `compare`, a song differs from its reference, 2 a usage error (bad arguments,
-//! unknown output extension).
+//! unknown output extension), 3 `orb play` found no `orb-play` next to `orb`. `orb play` returns
+//! orb-play's own exit code otherwise (1 or 2 as above; 130 after a second Ctrl+C).
 
 mod compare;
 mod modcmd;
@@ -75,30 +76,19 @@ enum Cmd {
         #[arg(long)]
         standard_kit: bool,
     },
-    /// Play a song through the default audio output device with the real-time player, for
-    /// listening (no UI): from its song position (or --bar) until the song stops (or Ctrl+C).
-    /// A song in pattern mode plays its patterns until --seconds. A stream error that the sound
-    /// survives is only logged (one line a second); a lost device, or no sound for 500 ms after
-    /// an error, ends the play with an error. Under WSL the audio goes through WSLg's
-    /// PulseAudio: ALSA's default device needs the pulse plugin (libasound2-plugins).
+    /// Play a song in the real-time player, for listening (no UI): runs the `orb-play` program
+    /// from the folder of this `orb`, with every argument after `play` passed on unchanged,
+    /// and exits with its exit code. Without it there, exit code 3. `orb-play --help` lists the
+    /// options: the song, --bar, --seconds, --mod-dir, --mod, --standard-kit.
+    #[command(
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        override_usage = "orb play ARGS..."
+    )]
     Play {
-        /// The song, an .rbs file.
-        input: PathBuf,
-        /// Start at this bar, counted from 0 as in --range.
-        #[arg(long, value_name = "N")]
-        bar: Option<u32>,
-        /// Stop after this many seconds.
-        #[arg(long, value_name = "S")]
-        seconds: Option<f64>,
-        /// The folder of .rbm mods, as in render.
-        #[arg(long, value_name = "DIR")]
-        mod_dir: Option<PathBuf>,
-        /// Use this .rbm mod whatever mod the song names.
-        #[arg(long = "mod", value_name = "FILE")]
-        mod_file: Option<PathBuf>,
-        /// When the song's mod is not found, play with the built-in kit, as in render.
-        #[arg(long)]
-        standard_kit: bool,
+        /// The arguments of orb-play (the song first).
+        #[arg(num_args = 0.., allow_hyphen_values = true, value_name = "ARGS")]
+        args: Vec<std::ffi::OsString>,
     },
     /// Print a song's metadata, as File > Info of the UI shows it: the format and version, the
     /// window title, the more text, the web page, the copyright, the mod and where it resolves
@@ -423,23 +413,7 @@ fn main() -> ExitCode {
                 standard_kit,
             },
         ),
-        Cmd::Play {
-            input,
-            bar,
-            seconds,
-            mod_dir,
-            mod_file,
-            standard_kit,
-        } => play(
-            &input,
-            bar,
-            seconds,
-            ModOpts {
-                mod_file,
-                mod_dir,
-                standard_kit,
-            },
-        ),
+        Cmd::Play { args } => return play(&args),
         Cmd::Info {
             input,
             mod_dir,
@@ -748,93 +722,56 @@ fn render(
     Renderer::new(mods).render_to_file(&label, &song, idle_blocks, format, quality, output)
 }
 
-/// `orb play`: the song in the real-time player (`orb-player`) on the default output device.
-fn play(input: &Path, bar: Option<u32>, seconds: Option<f64>, mods: ModOpts) -> Result<(), Fail> {
-    use orb_player::{Command, Player};
-    if let Some(s) = seconds
-        && (s.is_nan() || s <= 0.0)
-    {
-        return Err(fail(
-            2,
-            format!("--seconds {s}: expected a positive number"),
-        ));
-    }
-    if let Some(b) = bar
-        && b.saturating_mul(TICKS_PER_BAR) >= MAX_TICK
-    {
-        return Err(fail(2, format!("--bar {b}: past the last bar")));
-    }
-    let song = load_song(input)?;
-    let label = input.display().to_string();
-    let mut r = Renderer::new(mods);
-    let samples = r.samples(&label, &song)?;
-    let (mut player, audio) = Player::new(r.tables.clone(), samples.clone());
-    let queue = |_| fail(1, "the player's command queue is full");
-    player.load(&song, samples).map_err(|e| match e {
-        // the exe's alert text, then the numbers
-        orb_player::LoadError::Refused(r) => fail(1, format!("{label}: {r}")),
-        e @ orb_player::LoadError::Queue(_) => fail(1, e.to_string()),
-    })?;
-    if let Some(b) = bar {
-        player
-            .send(Command::Locate(b * TICKS_PER_BAR))
-            .map_err(queue)?;
-    }
-    player.send(Command::Play).map_err(queue)?;
-    let stream =
-        orb_player::output::start(audio).map_err(|e| fail(1, format!("audio output: {e}")))?;
-    eprintln!(
-        "orb: playing {label} on {} ({} Hz{}, {} channels, {}, {}); Ctrl+C stops",
-        stream.device,
-        stream.config.sample_rate,
-        if stream.resampled {
-            ", resampled from 44100"
-        } else {
-            ""
-        },
-        stream.config.channels,
-        stream.format,
-        stream.buffer_text()
-    );
-    let stats = stream.stats();
-    let exit_line = |_: &orb_player::output::Stream| {
-        eprintln!("orb: audio callbacks: {}", stats.snapshot().summary());
+/// The `orb-play` executable of the running `orb`: in its folder, symlinks resolved, with the
+/// platform's suffix. Never looked up on PATH, so an `orb-play` of another version is not run.
+fn play_exe(orb: &Path) -> PathBuf {
+    let orb = orb.canonicalize().unwrap_or_else(|_| orb.to_path_buf());
+    let dir = orb.parent().unwrap_or(Path::new("."));
+    dir.join(format!("orb-play{}", std::env::consts::EXE_SUFFIX))
+}
+
+/// `orb play ARGS...`: runs `orb-play` from orb's own folder with the arguments unchanged and
+/// the standard streams inherited, and returns its exit code. Exit code 3 when it is not there.
+fn play(args: &[std::ffi::OsString]) -> ExitCode {
+    let exe = match std::env::current_exe() {
+        Ok(orb) => play_exe(&orb),
+        Err(e) => {
+            eprintln!("orb: error: orb play: cannot find orb's own path: {e}");
+            return ExitCode::from(3);
+        }
     };
-    // The first Ctrl+C ends the loop below (with the exit line); a second one kills the process.
-    let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let flag = interrupted.clone();
-    let _ = ctrlc::set_handler(move || {
-        if flag.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            std::process::exit(130);
-        }
-    });
-    let start = std::time::Instant::now();
-    let mut started = false;
-    loop {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        player.collect_garbage();
-        // an error alone does not stop the song; a lost device or a stall does (Health)
-        if let Some(why) = stream.failure() {
-            eprintln!();
-            exit_line(&stream);
-            return Err(fail(1, why));
-        }
-        let s = *player.snapshot();
-        started |= s.playing;
-        if s.song_mode {
-            eprint!("\rbar {:4}", s.tick / TICKS_PER_BAR as i32 + 1);
-        }
-        if interrupted.load(std::sync::atomic::Ordering::SeqCst)
-            || (started && !s.playing)
-            || seconds.is_some_and(|t| start.elapsed().as_secs_f64() >= t)
-        {
-            break;
+    if !exe.is_file() {
+        eprintln!(
+            "orb: error: orb play needs orb-play next to orb: {} not found",
+            exe.display()
+        );
+        return ExitCode::from(3);
+    }
+    // Ctrl+C reaches both programs from the terminal: orb ignores it and waits for orb-play,
+    // which stops itself (and exits at once on the second one).
+    let _ = ctrlc::set_handler(|| {});
+    match std::process::Command::new(&exe).args(args).status() {
+        Ok(status) => match status.code() {
+            Some(code) => ExitCode::from(code as u8),
+            // killed by a signal (no code): the shell's 128 + signal
+            None => ExitCode::from(status_signal(&status)),
+        },
+        Err(e) => {
+            eprintln!("orb: error: orb play: cannot run {}: {e}", exe.display());
+            ExitCode::from(3)
         }
     }
-    eprintln!();
-    exit_line(&stream);
-    drop(stream);
-    Ok(())
+}
+
+#[cfg(unix)]
+fn status_signal(status: &std::process::ExitStatus) -> u8 {
+    use std::os::unix::process::ExitStatusExt;
+    128u8.wrapping_add(status.signal().unwrap_or(0) as u8)
+}
+
+#[cfg(not(unix))]
+fn status_signal(_: &std::process::ExitStatus) -> u8 {
+    1
 }
 
 /// `orb mod recrypt`: rewrites mods to need only the key bytes orb embeds (task-059, task-064).

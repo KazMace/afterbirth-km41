@@ -26,8 +26,6 @@ ogg = ["dep:vorbis_rs"]
 rbs = { path = "../rbs" }
 orb-engine = { path = "../orb-engine" }
 rbm = { path = "../rbm" }
-# orb play.
-orb-player = { path = "../orb-player" }
 clap = { version = "4.6.7", features = ["derive"], optional = true }
 flacenc = "0.5.1"
 vorbis_rs = { version = "0.5.6", optional = true }

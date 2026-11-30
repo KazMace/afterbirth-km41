@@ -1,6 +1,6 @@
 //! What the window needs to open: a song file and the built-in drum samples.
 //!
-//! The song loader is that of `orb play` (`crates/orb-cli/src/main.rs`): an RBS 4.x file or a
+//! The song loader is that of `orb-play` (`crates/orb-play/src/main.rs`): an RBS 4.x file or a
 //! ReBirth 1.x MIDI-file song. The samples are the built-in kit orb embeds (the standard mod
 //! `assets/Standard.rbm`, `rbm::standard::builtin_samples`; docs/rbm.md section 13). The
 //! song's own mod is applied by the window (`App::open_song`, the Mods menu).
