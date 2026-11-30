@@ -5,6 +5,7 @@ status: To Do
 assignee:
   - '@agent-complex'
 created_date: '2026-11-30T12:30:00Z'
+updated_date: '2026-11-30T12:41:00Z'
 labels:
   - engine
   - re
@@ -39,3 +40,9 @@ What to do: apply the rule the Decide task picks (clamp, or model the original's
 - [ ] #2 Each site's original read is re-read in the disassembly and recorded with addresses in docs/original_bugs.md and its home document
 - [ ] #3 The corpus golden test, cargo test --workspace and clippy pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-30, from task-335's review: also check the 808 and 909 tom tune index (tom_step[tune & 127] in tr808.rs and tr909.rs). orb masks the index, so it cannot panic, but whether the original masks it too or reads past the table is not checked. Treat it like the other sites under task-340's decision.
+<!-- SECTION:NOTES:END -->
