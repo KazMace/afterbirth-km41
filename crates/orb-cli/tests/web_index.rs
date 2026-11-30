@@ -137,7 +137,7 @@ fn index_of_a_fixture() {
     let v: Value = serde_json::from_slice(&bytes).unwrap();
 
     assert_eq!(v["format"], "orb-web-index");
-    assert_eq!(v["version"], 1);
+    assert_eq!(v["version"], 2);
     assert_eq!(v["songs_repo"]["name"], "rb-songs");
     assert_eq!(v["songs_repo"]["commit"], SONGS_COMMIT);
     assert_eq!(
@@ -204,6 +204,11 @@ fn index_of_a_fixture() {
     assert_eq!(calm["mod_variants"], serde_json::json!([]));
     assert_eq!(calm["tempo_bpm"], 130.0);
     assert_eq!(calm["last_event_bar"], 176);
+    // the facts of the random choice (task-338): as `orb info --json` says
+    assert_eq!(calm["mode"], "song");
+    assert_eq!(calm["loop_on"], 1);
+    assert_eq!(calm["loop_start_bar"], 0);
+    assert_eq!(calm["loop_bars"], 172);
 
     // the mod lookup is orb's own, over the same folder: the INFO name only, ASCII case ignored,
     // every match in the byte order of the file names, and no mod of a subfolder

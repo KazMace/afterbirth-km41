@@ -654,7 +654,7 @@ the folder only, as `orb_cli::mods::scan` and the web page read a mod folder (a 
 subfolder is not indexed and never matches). A file that cannot be read does not stop the run:
 it is listed with `size` and `sha256` null and the read error.
 
-### 8.1 Format, version 1
+### 8.1 Format, version 2
 
 The page downloads the file, so it is compact: each table has its `columns` once and its rows as
 arrays (no key names per entry), folders and mods are numbers, a hash is base64url. Top level:
@@ -662,7 +662,7 @@ arrays (no key names per entry), folders and mods are numbers, a hash is base64u
 | Key | Value |
 |---|---|
 | `format` | `"orb-web-index"` |
-| `version` | `1`; a change of a key's meaning, or a removed key or column, raises it; a column added at the end does not |
+| `version` | `2` (task-338); a change of a key's meaning, or a removed key or column, raises it; a column added at the end does not. Version 2 added four columns before `mod_variants` (which `combine` appends to the part rows), so the cached parts of version 1 are not read |
 | `songs_repo`, `mods_repo` | `{name, commit, raw_base}`: `name` is `"rb-songs"` / `"rb-mods"`, `commit` the `--songs-commit` / `--mods-commit` text or null, `raw_base` `https://raw.githubusercontent.com/pingw33n/<name>/<commit>/` (pinned to the commit, so a later push never mismatches the index) or null without the commit |
 | `mods_dir` | the mods' folder in `rb-mods` (`"mods"`) |
 | `song_dirs` | the songs' folders, sorted, each relative to the repository root (`"songs"`, `"songs/Some/Folder"`) |
@@ -670,7 +670,8 @@ arrays (no key names per entry), folders and mods are numbers, a hash is base64u
 | `mod_columns`, `mods` | the columns of a mod row, and the rows, sorted by file name |
 
 A **song row** has the columns `dir`, `file`, `size`, `sha256`, `error`, `format`, `version`,
-`title`, `mod_name`, `tempo_bpm`, `last_event_bar`, `mod_variants`. The song's path is
+`title`, `mod_name`, `tempo_bpm`, `last_event_bar`, `mode`, `loop_on`, `loop_start_bar`,
+`loop_bars`, `mod_variants`. The song's path is
 `song_dirs[dir] + "/" + file`.
 - `size` (bytes) and `sha256` (the file's SHA-256, base64url without padding, 43 characters; the
   alphabet is `A-Z a-z 0-9 - _`).
@@ -679,8 +680,10 @@ A **song row** has the columns `dir`, `file`, `size`, `sha256`, `error`, `format
 - The facts are those of `orb info --json` (`SongFacts`, so the page and the CLI agree), only the
   ones the browser shows: `format` (`"rbs"` or `"rb1x"`), `version`, `title`, `mod_name`,
   `tempo_bpm`, `last_event_bar` (1-based bar of the latest track event, null for a song with no
-  events). The rest of `orb info` (text, web page, copyright, loop, shuffle and so on) is read
-  from the song when it is opened.
+  events), and, for the random choice (task-338, section 9.5): `mode` (`"song"` or `"pattern"`),
+  `loop_on` (1 or 0), `loop_start_bar` (counted from 0) and `loop_bars` (the loop's length in
+  bars). The rest of `orb info` (text, web page, copyright, shuffle and so on) is read from the
+  song when it is opened.
 - `mod_variants`: the indexes in `mods` of every mod whose INFO name is `mod_name`, in orb's
   order; the first is the mod `orb render` loads. The built-in kit is `mod_name` equal to
   `"Standard ReBirth"` exactly (the song then has no variants); any other song with no variants
@@ -898,6 +901,7 @@ The user's requests of 2026-11-27 for the page. Code: `crates/orb-ui/src/web.rs`
   avoids the song open (unless it is the only one) and then opens it as the browser's choice
   does (`web_open_song`: the unsaved prompt first, downloads, errors in the dialog).
   In the 2026-11-27 index 104 of 5830 songs name a mod the collection lacks and are never picked.
+  Since task-338 the choice is narrower still (section 9.5).
 - **The shortcut is Cmd+Shift+Y (Ctrl+Shift+Y elsewhere)**, not the requested Cmd/Ctrl+Option/Alt+O.
   Reasons: on macOS Option+O types a character (the key is "o with stroke"; eframe
   falls back to the physical key, `eframe/src/web/events.rs`, so egui would still see O, but a
@@ -1000,3 +1004,128 @@ A local build with an index of rb-songs and rb-mods (5830 songs, 326 mods), serv
   that is not in the collection: mods/nope.rbm" and the link was removed.
 - Not checked: a mod of the computer (the rule above follows from `Link::mod_of_mem_path`, tested
   natively), Firefox and Safari.
+
+### 9.5 Options > Radio Mode and the random choice (task-338)
+
+The user's request of 2026-11-30. Code: `collection.rs` (`PlayFacts`, `Index::random_song`),
+`web.rs` (`Radio`, `App::web_toggle_radio`, `App::web_radio_frame`), `menu.rs` (`Cmd::ToggleRadio`,
+the Options item). The item is on the page only (native and plugin menus do not have it).
+
+- **The random choice**, for File > Open Random from Collection and radio mode alike, picks
+  uniformly among the songs that `Song::can_open` accepts (section 9.4: no read error, a mod that
+  resolves) and whose index row says: `mode` is `"song"` (a song in pattern mode has no loop to
+  play), `loop_on` is 1 (the user's change: a song with the loop off runs to bar 999), and the
+  loop takes 1 to 16 minutes, both bounds in: `loop_bars * 240 / tempo_bpm` seconds (a bar is 4
+  beats; the shuffle does not change it) from 60 to 960. A song with no `mode` (a read error)
+  is not picked. The loop is the length of what plays in a loop, so a song with a short loop
+  and a long tail is skipped too.
+- **Counts** (index of 2026-11-30: rb-songs `2dc2afd`, rb-mods `9e138c9`; the filters applied
+  in this order, each song counted at the first one it fails): 6493 songs; 0 with a read error;
+  31 in pattern mode; 1254 with the loop off; 575 with a loop under 1 minute; 51 over 16
+  minutes; 101 whose mod is not in the collection; **4481 can be picked**. The shortest
+  eligible loops are `songs/propellerheads.se/2001/2 TID-dust.rbs` (20 bars at 80 bpm, 60.0 s)
+  and `songs/propellerheads.se/2001/1 TID-darky.rbs` (30 bars at 120 bpm, 60.0 s).
+- **Options > Radio Mode** is a check item with the tooltip "Keep playing random songs.".
+  Turning it on opens a random song as File > Open Random from Collection does, with the
+  unsaved-changes prompt first: Cancel leaves it off (`App::web_radio_cancelled`; with no song
+  that can open, or the index not read, it stays off with the message of Open Random). The song
+  is played once its player is ready (the click is the gesture the browser wants for audio).
+- **The switch.** While it is on, each frame compares the transport position with the last
+  frame's: a song in song mode with the loop on that is playing and whose position fell from the
+  last bar before the loop end to the first bar after the loop start has wrapped (`wrapped`; a
+  rewind of a bar or ten bars is not a wrap). The next random song is then picked (not the open
+  one) and opened as Open Random opens it: the old song keeps looping until the new one is
+  downloaded and replaces it, so the only stall is the song load. No second pick is made while
+  one is under way (until the document changes, or 60 s pass: a failed download).
+- **A song edited while radio mode is on** is not replaced unasked: at its loop end the status
+  line says "Radio Mode keeps this song: it is modified. Save it, or turn Radio Mode off and on,
+  for the next one", and the song loops on. Once it is saved (not modified), the next loop end
+  picks. This is the supervisor's default, which the user can change at review.
+- **Every open plays** (the user's review of 2026-11-30): while radio mode is on, any song that
+  becomes the open document (Open..., Open from Collection..., Open Random from Collection, a
+  drop, Back or Forward, a `?song=` link) is played once its values are in, as a radio pick is.
+  File > New is not (it has no song). The detection is the document number changing with a
+  path (`Radio::seen`, `play_due`).
+- **The menu bar while radio mode is on** (`App::radio_indicator`, `Cmd::NextRadio`): at the
+  right end, a "Radio Mode" label drawn selected (egui's selection color; the tooltip "Radio Mode
+  is on. Click to turn it off.": a click turns radio mode off, as the Options item does) and, to
+  its right, the skip button with the tooltip "Next song". The icon is painted (`skip_icon`,
+  `skip_shapes`: a bar after two right-pointing triangles, half the bar's height, in the text
+  color of the button's state, with the highlight a button has under the pointer): the glyph
+  U+23ED is in none of egui's bundled fonts and drew an empty box (the user's review round 2).
+  The two are placed from the bar's right edge over the space of the menus (a filled rectangle
+  behind them), not after the menus, so they are on the screen at any width; where the menus
+  leave no room for the full label, it is "Radio" (`radio_form`: the full form when the menus'
+  measured width plus the label, gap and icon fit the bar, else the short one; the menus' width is where the layout's cursor stands after them, not the bar's `min_rect`,
+  which `MenuBar::ui` sets as wide as the bar: the first build used it and always chose the
+  short form, found in Brave; the test `the_menus_end_at_the_cursor_not_at_the_min_rect` runs a
+  real egui menu bar at 1259 points. The unit test of
+  `radio_form` uses example widths: at 390 points, menus of 250 and a full form of 150 give the
+  short form). The
+  skip picks and opens a random song now as a loop-end switch does, except for the edited-song
+  rule: a modified song asks the unsaved-changes prompt first (the user asked for the prompt), and
+  Cancel keeps the song and radio mode on (`App::web_radio_next`, `web_radio_cancelled`). The bar
+  is the same in the classic and the modern skin (it is the app's, drawn above the panel).
+- **`radio=true` in the address** (the user's review round 2; it replaces the earlier default of
+  not remembering radio mode: links keep it). While radio mode is on the address carries
+  `radio=true` after the other parameters (`collection::with_radio`, set each frame by
+  `web_nav_frame`, so it follows every new song's `?song=`); turning radio mode off removes it.
+  A page loaded with `radio=true` (`collection::radio_param`; only the exact value `true`) turns
+  radio mode on once the index is read: with the link's song (`?song=...&radio=true`, `mod` as
+  usual), or, when the link names no song, with a random pick. The parameter stays in the
+  address while the index loads. Browsers keep the audio suspended until a gesture, so the song
+  is queued to play (as the startup sound is, section 4) and plays at the first tap or click;
+  until the audio runs, the status line says "Radio Mode: tap anywhere to start"
+  (`Radio::hint`). An index that cannot be read shows the error box. A link with `radio=true`
+  and a bad song path shows the link's message and radio mode is on with the page's own song.
+- **Stop** only stops: no loop end passes, so nothing is picked until Play. Opening a song by
+  hand (Open, Open from Collection, a drop, Back) keeps radio mode on; its own loop end
+  switches (a song with the loop off or in pattern mode has no loop end, so radio mode waits).
+  The title and `?song=` follow each song as for Open Random.
+- **Not stored in the settings** (`localStorage`): turning it on opens a song and starts playing,
+  which a load must not do on its own; the address (`radio=true`, above) keeps it.
+- **Tests.** `collection.rs`: `random_skips_pattern_mode_loop_off_and_lengths` (the cases and the
+  bounds, with the index built in the test), `random_picks_only_songs_that_can_open_and_not_the_open_one`
+  (the mod), `the_loop_wrap_is_a_fall_from_the_end_to_the_start` (`loop_wrapped`),
+  `the_radio_parameter_is_read_and_written`; `menu.rs`
+  (`the_radio_indicator_is_short_where_the_menus_leave_no_room`,
+  `the_skip_icon_is_two_triangles_and_a_bar_inside_its_button`), `parses_format_1`, `reads_what_orb_web_index_writes`; `tests/web_index.rs`
+  (`index_of_a_fixture`: the columns). The switch is checked in Brave (section 9.5.1).
+
+### 9.5.1 Checked (Brave via the extension, which reports itself as Chrome 157; macOS, 2026-11-30)
+
+A local build with an index of rb-songs and rb-mods (6493 songs, 394 mods; the index is 1,134,603
+bytes, 478,219 gzipped, 4 columns more than before), served from `http://localhost` (a secure
+context), in an own tab:
+- Options shows "Radio Mode" (unchecked) under Play Mod Startup Sound. Turning it on opened a
+  random song (`Apadravya-HopeSpurtin.rbs`, loop bar 4 for 36 bars at 140 bpm, 61.7 s), and the
+  transport played (`playing: true`, ticks advancing). A first build pressed Play before the page
+  had made a document of the new song (the frame after the click, with `seen` not set at the
+  turn-on), so the song did not play; fixed (`Radio::seen`, and the play waits for the new
+  song's values, `Link::adopts_after`).
+- The switch: about 2.6 s after the loop end (the poll's first sight) the title was
+  `badrain-Dispashion.rbs - OpenRB-338`, playing, tick 48; the address followed
+  (`?song=songs/propellerheads.se/2000/1/badrain-Dispashion.rbs`).
+- Edited song: a drum step edit marked it modified (`*` in the title); Fast Forward put the
+  position 14 bars before the loop end (loop of 154 bars, 130 bpm); at the loop end the song
+  looped on (tick 9939 afterwards, still playing) and the status line read "Radio Mode keeps this
+  song: it is modified. Save it, or turn Radio Mode off and on, for the next one".
+- Cancel: with the modified song, Radio Mode off then on showed "Save changes to ...?"; Escape
+  left the item unchecked.
+- File > Open Random (Cmd+Shift+Y) three times opened `bLADErUNNER.rbs`, `Discofever.RBS` and
+  `Hey Cowgirl.RBS`, not playing (radio mode off).
+- Not checked in Brave: a pick with the downloads failing, the other browsers, a hidden tab (the
+  UI loop does not run in a hidden tab, so the switch waits until it is shown again).
+
+### 9.5.2 Round 2 checked (Brave via the extension, localhost, 2026-11-30; by the supervisor)
+
+- `?radio=true` picked and loaded a random song, and the status read "Radio Mode: tap anywhere to
+  start"; the address kept `radio=true`.
+- The painted skip icon rendered (a bar after two triangles) beside the highlighted label.
+- Skip on a modified song showed the save prompt; Don't Save loaded the next song
+  (`Lillis-Flowerdance.rbs`), which played (the bar went 10 to 12).
+- A bug: in a 1259-point window, where the menus take about 200, the label was "Radio" instead of
+  "Radio Mode": `ui.min_rect()` of a menu bar is as wide as the bar, so the menus' width came out
+  as the whole bar. Fixed with the layout's cursor (above).
+- Not emulated: a phone-width window (the browser window will not shrink below its minimum); the
+  user checks the phone.

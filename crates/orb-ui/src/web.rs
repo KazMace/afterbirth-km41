@@ -126,6 +126,36 @@ pub fn set_unsaved(unsaved: bool) {
     }
 }
 
+// ---- Options > Radio Mode (task-338) ---------------------------------------------------------
+
+/// How long a pick may take (the prompt, the downloads) before radio mode gives up on it and
+/// looks for the next loop end, in milliseconds.
+const RADIO_PICK_MS: f64 = 60_000.0;
+
+/// Options > Radio Mode of the page (task-338, `docs/web.md` section 9.5): keeps opening and
+/// playing random songs of the collection, one at each loop end. Not kept between loads.
+#[derive(Default)]
+pub struct Radio {
+    /// The menu item's check.
+    pub(crate) on: bool,
+    /// The turn-on's open waits for the unsaved-changes prompt of this document: a Cancel turns
+    /// radio mode off again.
+    arming: Option<u64>,
+    /// A random song was asked for while this document was open, at this time (`Date.now()`):
+    /// no other is asked for until the document changes or the time runs out.
+    picked: Option<(u64, f64)>,
+    /// The document number last seen.
+    seen: u64,
+    /// The song opened by radio mode is to be played as soon as its player is ready.
+    play_due: bool,
+    /// Radio mode was started by a link: until the audio runs (the first tap), the status line
+    /// says to tap.
+    hint: bool,
+    /// The last frame's transport in the open document: its number, position, loop start and
+    /// loop end in ticks.
+    prev: Option<(u64, i32, i32, i32)>,
+}
+
 // ---- the address bar and the History API (task-326) ------------------------------------------
 
 /// What the page's links need of the app (`App::web_nav_frame`).
@@ -146,6 +176,9 @@ pub struct WebNav {
     pub(crate) pending_mod: Option<(PathBuf, PathBuf)>,
     /// The link the page was loaded with, until the index is read and it is opened.
     pub(crate) initial: Option<crate::collection::Link>,
+    /// The page was loaded with `radio=true` (task-338), until the index is read and radio mode
+    /// is turned on (the address keeps the parameter meanwhile).
+    pub(crate) initial_radio: bool,
     /// While a Back or Forward is being followed: the history entry it left.
     pub(crate) from: Option<i64>,
 }
@@ -1006,6 +1039,7 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, worklet_url: &str) -> Res
         ),
     }
     let initial_link = crate::collection::Link::parse(&search);
+    let initial_radio = crate::collection::radio_param(&search);
     HIST_N.set(history_n());
     listen_popstate();
     // the mods source of a page load is the mod collection (the user's decision of
@@ -1070,6 +1104,7 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, worklet_url: &str) -> Res
                 app.web_debug_panic = debug_panic;
                 app.web_debug_audio = debug_audio;
                 app.web_nav.initial = initial_link;
+                app.web_nav.initial_radio = initial_radio;
                 app.action(|app| app.start(None));
                 Ok(Box::new(app))
             }),
@@ -1122,6 +1157,7 @@ impl crate::app::App {
         }
         set_title(&self.page_title_text());
         self.web_nav_frame();
+        self.web_radio_frame();
         set_unsaved(self.doc.modified);
         self.web_audio_frame();
         if let Some(link) = &mut self.link {
@@ -1809,14 +1845,27 @@ impl crate::app::App {
             self.refresh_mods();
         }
         // the page's link (`?song=`, `?mod=`) opens now that the index is here
+        let radio = std::mem::take(&mut self.web_nav.initial_radio);
         if let Some(link) = self.web_nav.initial.take() {
             self.web_nav.from = Some(HIST_N.get());
             // (the start's own document is not the link's: the address stays until it opens)
             self.web_nav.seen = self.doc_serial;
             match r {
-                Ok(_) => self.web_open_link(link),
+                Ok(_) => {
+                    self.web_open_link(link);
+                    if radio {
+                        self.web_radio_from_link(false);
+                    }
+                }
                 Err(e) => self.fail(format!(
                     "The link cannot be opened, the collection is not available: {e}"
+                )),
+            }
+        } else if radio {
+            match r {
+                Ok(_) => self.web_radio_from_link(true),
+                Err(e) => self.fail(format!(
+                    "Radio Mode cannot start, the collection is not available: {e}"
                 )),
             }
         }
@@ -1944,18 +1993,30 @@ impl crate::app::App {
     /// the index says can open (no read error, a mod that resolves: the built-in kit, one of
     /// the collection, or, with a mods folder of the computer in use, one that folder has),
     /// not the open song, opened as the browser's choice is.
-    pub fn web_open_random(&mut self) {
+    pub fn web_open_random(&mut self) -> bool {
+        match self.web_random_pick() {
+            Some(p) => {
+                self.web_open_song(&p);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The memory path of the random song ([`web_open_random`]); none, with the reason in the
+    /// status line or the error box, when the index is not ready or no song can open.
+    fn web_random_pick(&mut self) -> Option<PathBuf> {
         match COLLECTION.with_borrow(|c| c.clone()) {
             CollectionState::Ready(..) => {}
             CollectionState::Loading => {
                 self.status =
                     Some("The collection index is still loading; try again in a moment".into());
-                return;
+                return None;
             }
             CollectionState::Failed(e) => {
                 self.fail(format!("The collection is not available: {e}"));
                 load_index();
-                return;
+                return None;
             }
         }
         let current = self
@@ -1978,9 +2039,155 @@ impl crate::app::App {
                 .random_song(local, current.as_deref(), r)
                 .map(|s| s.file.mem_path())
         });
-        match path {
-            Some(p) => self.web_open_song(&p),
-            None => self.status = Some("No song of the collection can be opened".into()),
+        if path.is_none() {
+            self.status = Some("No song of the collection can be opened".into());
+        }
+        path
+    }
+
+    /// Options > Radio Mode: turning it on opens a random song as File > Open Random from
+    /// Collection does (the unsaved-changes prompt first; a Cancel leaves radio mode off) and
+    /// plays it; turning it off only stops the picking.
+    pub fn web_toggle_radio(&mut self) {
+        let r = &mut self.web_radio;
+        if r.on {
+            *r = Radio {
+                seen: self.doc_serial,
+                ..Radio::default()
+            };
+            return;
+        }
+        if self.web_open_random() {
+            let now = js_sys::Date::now();
+            let r = &mut self.web_radio;
+            r.on = true;
+            r.seen = self.doc_serial;
+            r.play_due = true;
+            r.picked = Some((self.doc_serial, now));
+            r.arming = self.prompt.is_some().then_some(self.doc_serial);
+        }
+    }
+
+    /// A link with `radio=true` (task-338): radio mode is on with the link's song (already being
+    /// opened), or with a random pick when `random` (the link names no song). The audio waits
+    /// for a tap, so the status line says so.
+    fn web_radio_from_link(&mut self, random: bool) {
+        if random {
+            self.web_toggle_radio();
+        } else {
+            let r = &mut self.web_radio;
+            r.on = true;
+            r.seen = self.doc_serial;
+            r.play_due = true;
+            r.picked = Some((self.doc_serial, js_sys::Date::now()));
+        }
+        self.web_radio.hint = self.web_radio.on;
+    }
+
+    /// The prompt of the turn-on's open was cancelled: radio mode stays off.
+    pub(crate) fn web_radio_cancelled(&mut self) {
+        if self.web_radio.arming.take().is_some() {
+            self.web_radio = Radio {
+                seen: self.doc_serial,
+                ..Radio::default()
+            };
+        } else {
+            // a skip's prompt: radio mode stays on and waits for the next loop end
+            self.web_radio.picked = None;
+            self.web_radio.play_due = false;
+        }
+    }
+
+    /// The menu bar's skip button ("Next song"): the next random song now, as a loop-end switch
+    /// picks it, except that a modified song asks the unsaved-changes prompt first (a Cancel
+    /// keeps the song and radio mode).
+    pub fn web_radio_next(&mut self) {
+        if !self.web_radio.on {
+            return;
+        }
+        if let Some(p) = self.web_random_pick() {
+            self.web_radio.picked = Some((self.doc_serial, js_sys::Date::now()));
+            self.web_radio.play_due = true;
+            self.web_open_song(&p);
+        }
+    }
+
+    /// Each frame: plays the song radio mode opened, and at the loop end of the song playing
+    /// opens the next random one, unless the song is modified (then it says so and keeps it).
+    fn web_radio_frame(&mut self) {
+        let now = js_sys::Date::now();
+        let serial = self.doc_serial;
+        let audible = OUTPUT.with_borrow(|o| o.as_ref().is_some_and(|o| o.audible()));
+        let r = &mut self.web_radio;
+        if !r.on {
+            r.prev = None;
+            return;
+        }
+        if r.hint {
+            if audible {
+                r.hint = false;
+            } else if self.status.is_none() {
+                self.status = Some("Radio Mode: tap anywhere to start".into());
+            }
+        }
+        let r = &mut self.web_radio;
+        if r.seen != serial {
+            r.seen = serial;
+            r.picked = None;
+            r.arming = None;
+            // any song opened while radio mode is on plays at once (Open, Open from
+            // Collection..., Open Random, a drop, Back); not File > New
+            if self.doc.path.is_some() {
+                r.play_due = true;
+            }
+        } else if r.picked.is_some_and(|(_, t)| now - t > RADIO_PICK_MS) {
+            // the pick did not open anything (a failed download, a prompt left open)
+            r.picked = None;
+            r.play_due = false;
+        }
+        if r.play_due && r.picked.is_none() {
+            // the new song's values are in the panel: a play sent earlier would be undone by
+            // the song's own commands
+            let ready = self.link.as_mut().is_some_and(|l| {
+                let after = l.adopts_after();
+                let p = l.player();
+                let s = *p.snapshot();
+                p.unapplied() == 0 && !s.pending && s.frames > after
+            });
+            if ready {
+                r.play_due = false;
+                if !self
+                    .link
+                    .as_mut()
+                    .is_some_and(|l| l.player().snapshot().playing)
+                {
+                    self.panel.press("transport.play", 0.0);
+                }
+            }
+        }
+        let t = &self.panel.transport;
+        let cur = (serial, t.position, t.loop_start, t.loop_end);
+        let prev = r.prev.replace(cur);
+        let Some(prev) = prev.filter(|p| p.0 == serial) else {
+            return;
+        };
+        if !(t.playing && t.looping && t.song_mode)
+            || r.picked.is_some()
+            || !crate::collection::loop_wrapped(prev.1, t.position, t.loop_start, t.loop_end)
+        {
+            return;
+        }
+        if self.asks_to_save() {
+            self.status = Some(
+                "Radio Mode keeps this song: it is modified. Save it, or turn Radio Mode off \
+                 and on, for the next one"
+                    .into(),
+            );
+        } else if let Some(p) = self.web_random_pick() {
+            let r = &mut self.web_radio;
+            r.picked = Some((serial, now));
+            r.play_due = true;
+            self.web_open_song(&p);
         }
     }
 
@@ -2058,7 +2265,12 @@ impl crate::app::App {
             want = doc_link.clone();
         }
         self.web_nav.doc_link = doc_link;
-        let target = with_skin(&Link::with_link(&q, want.as_ref()), self.theme().name());
+        // radio mode is in the address (task-338), also while a link's is yet to be turned on
+        let radio = self.web_radio.on || self.web_nav.initial_radio;
+        let target = crate::collection::with_radio(
+            &with_skin(&Link::with_link(&q, want.as_ref()), self.theme().name()),
+            radio,
+        );
         if target != q {
             set_url(&target, push);
         }

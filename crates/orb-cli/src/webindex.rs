@@ -22,10 +22,10 @@ use crate::mods::{self, STANDARD};
 use crate::{Fail, fail};
 
 /// The format version of the index (`"version"`).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The columns of a row of `songs`.
-pub const SONG_COLUMNS: [&str; 12] = [
+pub const SONG_COLUMNS: [&str; 16] = [
     "dir",
     "file",
     "size",
@@ -37,6 +37,10 @@ pub const SONG_COLUMNS: [&str; 12] = [
     "mod_name",
     "tempo_bpm",
     "last_event_bar",
+    "mode",
+    "loop_on",
+    "loop_start_bar",
+    "loop_bars",
     "mod_variants",
 ];
 
@@ -215,6 +219,10 @@ fn song_row(e: &Entry, dirs: &BTreeSet<&str>) -> Vec<Value> {
             f.mod_name.clone().into(),
             f.bpm.into(),
             f.last_event_bar().into(),
+            if f.song_mode { "song" } else { "pattern" }.into(),
+            u8::from(f.looping).into(),
+            f.loop_start_bar.into(),
+            f.loop_bars.into(),
         ]),
         Err(x) => {
             row.push(x.into());

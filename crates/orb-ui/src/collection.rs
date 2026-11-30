@@ -96,7 +96,7 @@ impl File {
 }
 
 /// A song of the index.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Song {
     pub file: File,
     /// Why orb cannot read it (then the facts are none).
@@ -105,6 +105,37 @@ pub struct Song {
     pub mod_name: Option<String>,
     /// The indexes in [`Index::mods`] of the mods of that name, in orb's lookup order.
     pub mod_variants: Vec<usize>,
+    /// The facts the random choice needs (task-338), none for a song orb cannot read.
+    pub play: Option<PlayFacts>,
+}
+
+/// What the random choice reads of a song ([`PlayFacts::is_radio_ok`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayFacts {
+    /// Song mode, not pattern mode.
+    pub song_mode: bool,
+    pub loop_on: bool,
+    /// The loop's length in bars.
+    pub loop_bars: u32,
+    pub tempo_bpm: f64,
+}
+
+/// The shortest and the longest loop the random choice picks, in seconds (task-338).
+pub const RANDOM_MIN_SECS: f64 = 60.0;
+pub const RANDOM_MAX_SECS: f64 = 960.0;
+
+impl PlayFacts {
+    /// The time the loop takes at the tempo: a bar is 4 beats.
+    pub fn loop_secs(&self) -> f64 {
+        f64::from(self.loop_bars) * 240.0 / self.tempo_bpm
+    }
+
+    /// Whether the random choice may pick the song: song mode, the loop on, and a loop of 1 to
+    /// 16 minutes (both ends included).
+    pub fn is_radio_ok(&self) -> bool {
+        let t = self.loop_secs();
+        self.song_mode && self.loop_on && (RANDOM_MIN_SECS..=RANDOM_MAX_SECS).contains(&t)
+    }
 }
 
 /// A mod of the index.
@@ -119,7 +150,7 @@ pub struct Mod {
 }
 
 /// The index of the two collections (`index.json`, format 1).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Index {
     pub songs: Vec<Song>,
     pub mods: Vec<Mod>,
@@ -136,8 +167,8 @@ impl Index {
         if v["format"] != "orb-web-index" {
             return Err("not an orb web index".into());
         }
-        if v["version"] != 1 {
-            return Err(format!("index version {} is not 1", v["version"]));
+        if v["version"] != 2 {
+            return Err(format!("index version {} is not 2", v["version"]));
         }
         let repo = |k: &str| -> Result<(String, Option<String>), String> {
             let r = &v[k];
@@ -207,11 +238,24 @@ impl Index {
                         .collect()
                 })
                 .unwrap_or_default();
+            let play = (|| {
+                Some(PlayFacts {
+                    song_mode: match get("mode").as_str()? {
+                        "song" => true,
+                        "pattern" => false,
+                        _ => return None,
+                    },
+                    loop_on: get("loop_on").as_u64()? == 1,
+                    loop_bars: u32::try_from(get("loop_bars").as_u64()?).ok()?,
+                    tempo_bpm: get("tempo_bpm").as_f64().filter(|t| *t > 0.0)?,
+                })
+            })();
             songs.push(Song {
                 file,
                 error: text_of(get("error")),
                 mod_name: text_of(get("mod_name")),
                 mod_variants,
+                play,
             });
         }
         Ok(Index {
@@ -344,6 +388,14 @@ impl Song {
     }
 }
 
+/// Whether the transport went round the loop end between two frames: playing a looping song,
+/// the position fell from the last bar before the loop end to the first bar after the loop
+/// start. A rewind (10 bars back, or a bar back) is not that.
+pub fn loop_wrapped(before: i32, now: i32, loop_start: i32, loop_end: i32) -> bool {
+    let bar = crate::model::BAR;
+    before < loop_end && before >= loop_end - bar && now < before && now <= loop_start + bar
+}
+
 impl Index {
     /// The song of the index at `path` (the path in the repository: `songs/Folder/Song.rbs`).
     pub fn song(&self, path: &str) -> Option<&Song> {
@@ -362,9 +414,11 @@ impl Index {
         self.mods.iter().find(|m| m.file.path == path)
     }
 
-    /// File > Open Random from Collection: one song chosen uniformly among those that
-    /// [`Song::can_open`], not `current` (a song's path in the repository, the one open) unless
-    /// it is the only one. `r` is a random number in `[0, 1)`; none when no song can open.
+    /// File > Open Random from Collection and Options > Radio Mode: one song chosen uniformly
+    /// among those that [`Song::can_open`] and the index says are in song mode with the loop on
+    /// and a loop of 1 to 16 minutes ([`PlayFacts::is_radio_ok`], task-338), not `current` (a
+    /// song's path in the repository, the one open) unless it is the only one. `r` is a random
+    /// number in `[0, 1)`; none when no song can open.
     pub fn random_song(
         &self,
         mut local: Option<&mut dyn FnMut(&str) -> bool>,
@@ -374,7 +428,7 @@ impl Index {
         let mut all: Vec<&Song> = self
             .songs
             .iter()
-            .filter(|s| s.can_open(&mut local))
+            .filter(|s| s.play.is_some_and(|p| p.is_radio_ok()) && s.can_open(&mut local))
             .collect();
         if all.len() > 1 {
             all.retain(|s| Some(s.file.path.as_str()) != current);
@@ -449,6 +503,26 @@ impl Link {
             link.map(Link::params).unwrap_or_default(),
         )
     }
+}
+
+/// Whether `query` (`?song=...&radio=true`, with or without the `?`) has the parameter `radio`
+/// with the value `true` (task-338): the page starts in radio mode.
+pub fn radio_param(query: &str) -> bool {
+    query
+        .trim_start_matches('?')
+        .split('&')
+        .any(|p| p == "radio=true")
+}
+
+/// `query` with `radio=true` at the end while radio mode is `on`, without a `radio` parameter
+/// otherwise; the other parameters stay.
+pub fn with_radio(query: &str, on: bool) -> String {
+    let add = if on {
+        vec!["radio=true".to_string()]
+    } else {
+        vec![]
+    };
+    replace_params(query, &["radio"], add)
 }
 
 /// `query` with its `skin` parameter set to `skin` (`modern` or `classic`, task-326; the
@@ -657,16 +731,18 @@ mod tests {
 
     fn index() -> String {
         concat!(
-            r#"{"format":"orb-web-index","version":1,"#,
+            r#"{"format":"orb-web-index","version":2,"#,
             r#""songs_repo":{"name":"rb-songs","commit":"c1","#,
             r#""raw_base":"https://raw.githubusercontent.com/pingw33n/rb-songs/c1/"},"#,
             r#""mods_repo":{"name":"rb-mods","commit":null,"raw_base":null},"#,
             r#""mods_dir":"mods","song_dirs":["songs","songs/A b"],"#,
             r#""song_columns":["dir","file","size","sha256","error","format","version","title","#,
-            r#""mod_name","tempo_bpm","last_event_bar","mod_variants"],"#,
+            r#""mod_name","tempo_bpm","last_event_bar","mode","loop_on","loop_start_bar","#,
+            r#""loop_bars","mod_variants"],"#,
             r#""songs":[[1,"x&y.rbs",3,"ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0",null,"rbs","#,
-            r#""4.2","T","M",120,4,[1,0]],"#,
-            r#"[0,"bad.rbs",null,null,"cannot read",null,null,null,null,null,null,null]],"#,
+            r#""4.2","T","M",120,4,"song",1,0,60,[1,0]],"#,
+            r#"[0,"bad.rbs",null,null,"cannot read",null,null,null,null,null,null,null,"#,
+            r#"null,null,null,null]],"#,
             r#""mod_columns":["file","size","sha256","name","recrypted","error"],"#,
             r#""mods":[["a.rbm",5,"ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0","M",1,null],"#,
             r#"["b.rbm",5,"ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0",null,0,"no INFO"]]}"#
@@ -691,6 +767,11 @@ mod tests {
         );
         assert_eq!(s.mod_name.as_deref(), Some("M"));
         assert_eq!(s.mod_variants, vec![1, 0]);
+        // 60 bars of 2 s (120 bpm) are 2 minutes
+        let p = s.play.unwrap();
+        assert_eq!((p.song_mode, p.loop_on, p.loop_bars), (true, true, 60));
+        assert_eq!(p.loop_secs(), 120.0);
+        assert!(p.is_radio_ok());
         assert_eq!(s.file.name(), "x&y.rbs");
         assert!(s.file.check(b"abc").is_ok());
         assert!(s.file.check(b"abd").unwrap_err().contains("SHA-256"));
@@ -698,6 +779,7 @@ mod tests {
         let bad = &i.songs[1];
         assert_eq!(bad.error.as_deref(), Some("cannot read"));
         assert_eq!(bad.file.sha256, None);
+        assert_eq!(bad.play, None);
         assert!(bad.file.check(b"").is_err());
         assert_eq!(
             i.mods[0].file.mem_path(),
@@ -716,7 +798,7 @@ mod tests {
     fn refuses_other_formats_and_paths() {
         assert!(Index::parse("{}").is_err());
         assert!(Index::parse("[").is_err());
-        let v2 = index().replace(r#""version":1"#, r#""version":2"#);
+        let v2 = index().replace(r#""version":2"#, r#""version":3"#);
         assert!(Index::parse(&v2).unwrap_err().contains("version"));
         let up = index().replace(r#""bad.rbs""#, r#""..""#);
         assert!(Index::parse(&up).unwrap_err().contains("bad path"));
@@ -789,6 +871,13 @@ mod tests {
             error: error.then(|| "cannot read".to_string()),
             mod_name: mod_name.map(String::from),
             mod_variants: variants.to_vec(),
+            // 60 bars of 2 s: 2 minutes, song mode, the loop on
+            play: (!error).then_some(PlayFacts {
+                song_mode: true,
+                loop_on: true,
+                loop_bars: 60,
+                tempo_bpm: 120.0,
+            }),
         }
     }
 
@@ -845,6 +934,124 @@ mod tests {
             ..Index::default()
         };
         assert!(none.random_song(None, None, 0.3).is_none());
+    }
+
+    /// The choice of task-338: pattern mode, the loop off, and a loop under 1 or over 16 minutes
+    /// are skipped (the bounds are in), and a mod that does not resolve, with the counts.
+    #[test]
+    fn random_skips_pattern_mode_loop_off_and_lengths() {
+        let facts = |song_mode, loop_on, loop_bars, tempo_bpm| PlayFacts {
+            song_mode,
+            loop_on,
+            loop_bars,
+            tempo_bpm,
+        };
+        // 120 bpm: a bar is 2 s, so 30 bars are exactly 1 minute and 480 bars 16 minutes
+        let cases = [
+            ("ok", facts(true, true, 60, 120.0), true),
+            ("pattern", facts(false, true, 60, 120.0), false),
+            ("loop off", facts(true, false, 60, 120.0), false),
+            ("56 s at 60 bpm", facts(true, true, 14, 60.0), false),
+            ("1 minute", facts(true, true, 30, 120.0), true),
+            ("just under 1 minute", facts(true, true, 29, 120.0), false),
+            ("16 minutes", facts(true, true, 480, 120.0), true),
+            ("just over 16 minutes", facts(true, true, 481, 120.0), false),
+            ("80 s at 60 bpm", facts(true, true, 20, 60.0), true),
+            ("8 minutes at 240 bpm", facts(true, true, 480, 240.0), true),
+            ("32 minutes at 60 bpm", facts(true, true, 480, 60.0), false),
+            ("zero bars", facts(true, true, 0, 120.0), false),
+        ];
+        let mut i = Index::default();
+        for (n, (name, f, _)) in cases.iter().enumerate() {
+            let mut s = song(
+                &format!("songs/{n}.rbs"),
+                Some("Standard ReBirth"),
+                &[],
+                false,
+            );
+            s.play = Some(*f);
+            assert!(s.can_open(&mut None), "{name}");
+            i.songs.push(s);
+        }
+        // a song with no facts (a read error) and one whose mod is not in the collection
+        i.songs.push(song("songs/err.rbs", Some("M"), &[0], true));
+        i.songs
+            .push(song("songs/nomod.rbs", Some("Missing"), &[], false));
+        let want: Vec<String> = cases
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, _, ok))| *ok)
+            .map(|(n, _)| format!("songs/{n}.rbs"))
+            .collect();
+        assert_eq!(want.len(), 5);
+        let mut got = std::collections::BTreeSet::new();
+        for k in 0..300 {
+            let s = i.random_song(None, None, k as f64 / 300.0).unwrap();
+            got.insert(s.file.path.clone());
+        }
+        assert_eq!(got.into_iter().collect::<Vec<_>>(), want);
+        // none eligible: nothing to pick
+        i.songs.retain(|s| !want.contains(&s.file.path));
+        assert!(i.random_song(None, None, 0.5).is_none());
+    }
+
+    /// Radio mode's loop-end detection (task-338): a fall from the last bar before the loop end to
+    /// the first bar after the loop start; a rewind is not one.
+    #[test]
+    fn the_loop_wrap_is_a_fall_from_the_end_to_the_start() {
+        let (start, end) = (768 * 4, 768 * 40);
+        // the position of one frame later, a few ticks on: no wrap
+        assert!(!loop_wrapped(end - 100, end - 84, start, end));
+        // the wrap itself
+        assert!(loop_wrapped(end - 3, start + 12, start, end));
+        assert!(loop_wrapped(end - 768, start, start, end));
+        // a bar back, or ten bars back, in the middle or near the end: a rewind
+        assert!(!loop_wrapped(end - 800, end - 800 - 768, start, end));
+        assert!(!loop_wrapped(end - 100, end - 100 - 768, start, end));
+        assert!(!loop_wrapped(end - 100, end - 100 - 7680, start, end));
+        // a locate to the start from the middle of the loop
+        assert!(!loop_wrapped(768 * 20, start, start, end));
+        // already past the end (a loop end moved down): not the wrap
+        assert!(!loop_wrapped(end + 5, start, start, end));
+    }
+
+    #[test]
+    fn the_radio_parameter_is_read_and_written() {
+        assert!(radio_param("?radio=true"));
+        assert!(radio_param("?song=a%2Fb.rbs&radio=true&skin=modern"));
+        assert!(!radio_param(""));
+        assert!(!radio_param("?radio=false"));
+        assert!(!radio_param("?radio=1"));
+        assert!(!radio_param("?song=radio=true"));
+        // it is no part of the link
+        assert_eq!(Link::parse("?radio=true"), None);
+        let l = Link::parse("?radio=true&song=songs/a.rbs").unwrap();
+        assert_eq!(l.song.as_deref(), Some("songs/a.rbs"));
+        // set at the end, replacing the old one, other parameters kept; removed when off
+        assert_eq!(with_radio("", true), "?radio=true");
+        assert_eq!(
+            with_radio("?song=songs/a.rbs&skin=modern", true),
+            "?song=songs/a.rbs&skin=modern&radio=true"
+        );
+        assert_eq!(
+            with_radio("?radio=true&song=songs/a.rbs", true),
+            "?song=songs/a.rbs&radio=true"
+        );
+        assert_eq!(
+            with_radio("?song=songs/a.rbs&radio=true", false),
+            "?song=songs/a.rbs"
+        );
+        assert_eq!(with_radio("?radio=true", false), "");
+        // a new song's link keeps it
+        let q = with_radio("?song=songs/a.rbs", true);
+        let l = Link {
+            song: Some("songs/b.rbs".into()),
+            mod_: None,
+        };
+        assert_eq!(
+            Link::with_link(&q, Some(&l)),
+            "?radio=true&song=songs/b.rbs"
+        );
     }
 
     #[test]

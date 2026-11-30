@@ -115,6 +115,12 @@ pub enum Cmd {
     /// File > Open Random from Collection of the web (task-326): a random song of the
     /// collection that can open.
     OpenRandom,
+    /// Options > Radio Mode of the web (task-338): keeps opening random songs of the collection
+    /// at each loop end. Nothing natively.
+    ToggleRadio,
+    /// The skip button at the right of the menu bar while radio mode is on (task-338): the next
+    /// random song now. Nothing natively.
+    NextRadio,
     /// Mods > Use Collection of the web (task-174, the user's review of 2026-11-27), a check item
     /// checked while the Mods folder is the rb-mods collection: unchecked, it goes back to the
     /// collection (the picked folder is no longer used); checked, it does what Choose Mods
@@ -1375,11 +1381,22 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             Cmd::ChooseModsFolder => crate::web::pick(crate::web::Pick::ModsFolder),
             #[cfg(not(target_arch = "wasm32"))]
-            Cmd::ChooseModsFolder | Cmd::OpenCollection | Cmd::OpenRandom | Cmd::UseCollection => {}
+            Cmd::ChooseModsFolder
+            | Cmd::OpenCollection
+            | Cmd::OpenRandom
+            | Cmd::ToggleRadio
+            | Cmd::NextRadio
+            | Cmd::UseCollection => {}
             #[cfg(target_arch = "wasm32")]
             Cmd::OpenCollection => self.web_open_collection(),
             #[cfg(target_arch = "wasm32")]
-            Cmd::OpenRandom => self.web_open_random(),
+            Cmd::OpenRandom => {
+                self.web_open_random();
+            }
+            #[cfg(target_arch = "wasm32")]
+            Cmd::ToggleRadio => self.web_toggle_radio(),
+            #[cfg(target_arch = "wasm32")]
+            Cmd::NextRadio => self.web_radio_next(),
             #[cfg(target_arch = "wasm32")]
             Cmd::UseCollection => {
                 if self.uses_collection() {
@@ -1933,7 +1950,10 @@ impl App {
             return;
         };
         match answer {
-            Answer::Cancel => {}
+            Answer::Cancel => {
+                #[cfg(target_arch = "wasm32")]
+                self.web_radio_cancelled();
+            }
             Answer::DontSave => self.proceed(then),
             Answer::Save => {
                 self.after_save = Some(then);
@@ -2094,6 +2114,8 @@ impl App {
                 ui.add_enabled_ui(enabled, |ui| {
                     egui::MenuBar::new().ui(ui, |ui| {
                         self.menu_items(ui, &mut cmd);
+                        #[cfg(target_arch = "wasm32")]
+                        self.radio_indicator(ui, &mut cmd);
                     });
                 });
             });
@@ -2114,6 +2136,58 @@ impl App {
             }
             None => {}
         }
+    }
+
+    /// While radio mode is on (the web page, task-338): at the right end of the menu bar a
+    /// highlighted "Radio Mode" (a click turns it off) and the skip button "Next song", painted
+    /// (no font has the glyph). They are placed from the bar's right edge, over the menus'
+    /// space, so they are always on the screen; where the menus leave no room for the full
+    /// label, it is "Radio" ([`radio_form`]).
+    #[cfg(target_arch = "wasm32")]
+    fn radio_indicator(&mut self, ui: &mut Ui, cmd: &mut Option<Cmd>) {
+        if !self.web_radio.on {
+            return;
+        }
+        let row = ui.max_rect();
+        // where the menus end: the layout's cursor (the bar's own `min_rect` is already as wide as
+        // the bar, `MenuBar::ui` sets its minimum size to the available width)
+        let menus_w = ui.cursor().left() - row.left();
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let color = ui.visuals().text_color();
+        let pad = 2.0 * ui.spacing().button_padding.x;
+        let gap = ui.spacing().item_spacing.x;
+        let width = |text: &str| {
+            ui.painter()
+                .layout_no_wrap(text.into(), font.clone(), color)
+                .size()
+                .x
+                + pad
+        };
+        let icon = egui::Vec2::new(row.height() * 1.3, row.height());
+        let full = width("Radio Mode") + gap + icon.x;
+        let short = width("Radio") + gap + icon.x;
+        let form = radio_form(row.width(), menus_w, full, short);
+        let (label, w) = match form {
+            RadioForm::Full => ("Radio Mode", full),
+            RadioForm::Short => ("Radio", short),
+        };
+        let rect =
+            egui::Rect::from_min_max(egui::pos2(row.right() - w, row.top()), row.right_bottom());
+        // over what the menus drew there
+        ui.painter().rect_filled(rect, 0.0, ui.visuals().panel_fill);
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui| {
+            // the first one added is the rightmost
+            if skip_icon(ui, icon).on_hover_text("Next song").clicked() {
+                *cmd = Some(Cmd::NextRadio);
+            }
+            let on = ui
+                .add(egui::Button::selectable(true, label))
+                .on_hover_text("Radio Mode is on. Click to turn it off.");
+            if on.clicked() {
+                *cmd = Some(Cmd::ToggleRadio);
+            }
+        });
     }
 
     /// The menus of the bar: File, Edit, View, Mods, Options and Help; what is chosen goes to `cmd`
@@ -2352,6 +2426,18 @@ impl App {
                 *cmd = Some(Cmd::ToggleStartupSound);
                 ui.close();
             }
+            // the web page only (task-338): the collection is the page's
+            #[cfg(target_arch = "wasm32")]
+            if !plugin {
+                let mut on = self.web_radio.on;
+                let r = ui
+                    .checkbox(&mut on, "Radio Mode")
+                    .on_hover_text("Keep playing random songs.");
+                if r.clicked() {
+                    *cmd = Some(Cmd::ToggleRadio);
+                    ui.close();
+                }
+            }
             // the keyboard modes: none in a plugin's editor (task-201); the plugin's mode is the
             // panel's selector only (task-231), not a menu item. Nor is Audio Output: a
             // plugin's audio is the host's (task-191). The plugin has its Output Routing
@@ -2464,6 +2550,77 @@ fn item_if(
     r
 }
 
+/// How the radio indicator is written in the menu bar (task-338).
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RadioForm {
+    /// "Radio Mode" and the skip icon.
+    Full,
+    /// "Radio" and the skip icon, where the menus leave no room for the full label.
+    Short,
+}
+
+/// The form of the indicator in a bar `bar_w` wide whose menus take `menus_w`: the full one when
+/// it fits in what they leave (`full_w`, its label, gap and icon), else the short one (`short_w`).
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn radio_form(bar_w: f32, menus_w: f32, full_w: f32, short_w: f32) -> RadioForm {
+    let _ = short_w;
+    if menus_w + full_w <= bar_w {
+        RadioForm::Full
+    } else {
+        RadioForm::Short
+    }
+}
+
+/// The skip icon (a bar after two right-pointing triangles) in `rect`: the two triangles'
+/// corners and the bar's rectangle, centered, half the rectangle's height tall.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn skip_shapes(rect: egui::Rect) -> ([[egui::Pos2; 3]; 2], egui::Rect) {
+    let h = rect.height() * 0.5;
+    let tri = h * 0.55;
+    let bar = h * 0.16;
+    let gap = h * 0.12;
+    let total = 2.0 * tri + gap + bar;
+    let x0 = rect.center().x - total / 2.0;
+    let (top, bottom) = (rect.center().y - h / 2.0, rect.center().y + h / 2.0);
+    let t = |x: f32| {
+        [
+            egui::pos2(x, top),
+            egui::pos2(x + tri, rect.center().y),
+            egui::pos2(x, bottom),
+        ]
+    };
+    let bar_x = x0 + 2.0 * tri + gap;
+    (
+        [t(x0), t(x0 + tri)],
+        egui::Rect::from_min_max(egui::pos2(bar_x, top), egui::pos2(bar_x + bar, bottom)),
+    )
+}
+
+/// The painted skip button: the icon in the text color of its state, with the highlight a
+/// button has under the pointer.
+#[cfg(target_arch = "wasm32")]
+fn skip_icon(ui: &mut Ui, size: egui::Vec2) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let v = *ui.style().interact(&r);
+        if r.hovered() || r.is_pointer_button_down_on() {
+            ui.painter()
+                .rect_filled(rect, v.corner_radius, v.weak_bg_fill);
+        }
+        let (tris, bar) = skip_shapes(rect);
+        for t in tris {
+            ui.painter().add(egui::Shape::convex_polygon(
+                t.to_vec(),
+                v.fg_stroke.color,
+                egui::Stroke::NONE,
+            ));
+        }
+        ui.painter().rect_filled(bar, 0.0, v.fg_stroke.color);
+    }
+    r
+}
+
 /// The order of the Mods menu's top-level entries (task-167): the names with ASCII letters
 /// folded to lowercase (no Unicode folding, no locale); names equal folded go lowercase first at
 /// the first position where they differ ("abc", "Abc", "ABC"). The caller breaks the rest by the
@@ -2482,7 +2639,74 @@ pub fn mod_name_order(a: &str, b: &str) -> std::cmp::Ordering {
 
 #[cfg(test)]
 mod tests {
-    use super::mod_name_order;
+    use super::{RadioForm, mod_name_order, radio_form, skip_shapes};
+
+    /// The indicator at 390 points (the widths are examples: the menus take 250, the full label
+    /// with the icon 150, the short one 100): too wide for the full form, the short one fits; on
+    /// a desktop bar the full one fits.
+    #[test]
+    fn the_radio_indicator_is_short_where_the_menus_leave_no_room() {
+        assert_eq!(radio_form(390.0, 250.0, 150.0, 100.0), RadioForm::Short);
+        assert_eq!(radio_form(1280.0, 250.0, 150.0, 100.0), RadioForm::Full);
+        // exactly what is left
+        assert_eq!(radio_form(400.0, 250.0, 150.0, 100.0), RadioForm::Full);
+        assert_eq!(radio_form(399.0, 250.0, 150.0, 100.0), RadioForm::Short);
+    }
+
+    /// Where the menus end is the layout's cursor: a menu bar's `min_rect` is as wide as the bar
+    /// (the first round-2 build took it for the menus' width and always chose the short form).
+    #[test]
+    fn the_menus_end_at_the_cursor_not_at_the_min_rect() {
+        let ctx = egui::Context::default();
+        let mut seen = None;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1259.0, 400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
+                for m in ["File", "Edit", "View", "Mods", "Options", "Help"] {
+                    ui.menu_button(m, |_| {});
+                }
+                let row = ui.max_rect();
+                seen = Some((
+                    row.width(),
+                    ui.min_rect().right() - row.left(),
+                    ui.cursor().left() - row.left(),
+                ));
+            });
+        });
+        out.textures_delta.clear();
+        let (bar, min_rect_w, cursor_w) = seen.unwrap();
+        assert!(bar > 1000.0, "{bar}");
+        assert!(min_rect_w > 0.9 * bar, "{min_rect_w}");
+        assert!(cursor_w > 100.0 && cursor_w < 0.5 * bar, "{cursor_w}");
+        assert_eq!(radio_form(bar, cursor_w, 150.0, 100.0), RadioForm::Full);
+        assert_eq!(radio_form(bar, min_rect_w, 150.0, 100.0), RadioForm::Short);
+    }
+
+    #[test]
+    fn the_skip_icon_is_two_triangles_and_a_bar_inside_its_button() {
+        let rect = egui::Rect::from_min_size(egui::pos2(100.0, 0.0), egui::vec2(28.6, 22.0));
+        let (tris, bar) = skip_shapes(rect);
+        for t in tris {
+            for p in t {
+                assert!(rect.contains(p), "{p:?}");
+            }
+            // points right: the tip is the rightmost, between the base's ends
+            assert!(t[1].x > t[0].x && t[0].x == t[2].x && t[0].y < t[1].y && t[1].y < t[2].y);
+        }
+        // the second triangle is right of the first, the bar right of both
+        assert!(tris[1][0].x > tris[0][0].x && tris[1][1].x > tris[0][1].x);
+        assert!(bar.left() > tris[1][1].x && rect.contains_rect(bar));
+        // centered
+        let mid = (tris[0][0].x + bar.right()) / 2.0;
+        assert!((mid - rect.center().x).abs() < 1e-3);
+        assert!(bar.width() > 0.5);
+    }
 
     fn sorted(names: &[&str]) -> Vec<String> {
         let mut v: Vec<String> = names.iter().map(|s| s.to_string()).collect();

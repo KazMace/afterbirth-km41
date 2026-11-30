@@ -280,6 +280,9 @@ pub struct App {
     /// again only for that document at that path (task-172).
     #[cfg(target_arch = "wasm32")]
     pub(crate) web_nav: crate::web::WebNav,
+    /// Options > Radio Mode (task-338).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) web_radio: crate::web::Radio,
     #[cfg(target_arch = "wasm32")]
     pub(crate) web_target: Option<crate::document::SaveSlot<crate::web::SaveTarget>>,
 }
@@ -379,6 +382,8 @@ impl App {
             web_target: None,
             #[cfg(target_arch = "wasm32")]
             web_nav: Default::default(),
+            #[cfg(target_arch = "wasm32")]
+            web_radio: Default::default(),
         }
     }
 
