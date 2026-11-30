@@ -27,6 +27,8 @@ use orb_engine::song::{MAX_TICK, TICKS_PER_BAR};
 #[derive(Parser)]
 #[command(
     name = "orb",
+    // Without it clap takes the usage name from argv[0], so Windows says "orb.exe".
+    bin_name = "orb",
     about = "ReBirth RB-338 engine reimplementation",
     // `orb help` is ours: it also prints the guides (`orb help song-json`)
     disable_help_subcommand = true

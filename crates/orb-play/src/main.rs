@@ -23,6 +23,7 @@ use orb_engine::song::{MAX_TICK, TICKS_PER_BAR};
 #[derive(Parser)]
 #[command(
     name = "orb-play",
+    bin_name = "orb-play",
     about = "ReBirth RB-338 engine reimplementation: the real-time player"
 )]
 struct Cli {
