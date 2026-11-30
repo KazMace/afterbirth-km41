@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@agent-worker'
 created_date: '2026-11-30T13:38:00Z'
-updated_date: '2026-11-30T14:03:00Z'
+updated_date: '2026-11-30T14:21:00Z'
 labels:
   - tests
   - cli
@@ -54,6 +54,8 @@ Check: run `cargo test -p orb-cli` with orb-play NOT built (e.g. `cargo clean -p
 Branch: worktree-agent-ab5b2920b2cf42ffa (rebased on d8b59e5). CI logs: mods.rs:348 loop ran orb play, which now execs orb-play (absent in the orb-cli-only job, exit 3); play.rs:117 ETXTBSY (fs::copy write fd inherited by a forked child of a parallel test).
 
 Review round 1 (send back): subject shortened to 72 characters; stub() comment says call only under exclusive(); criterion 2 has no Linux proof until the Linux CI run after the push (the supervisor checks it); the Mac loop was 30 runs of 5 tests each, all passed.
+
+2026-11-30, after the push of 2a195a2: CI run 46435959850 passed on every job, including "orb without audio libraries (ubuntu-latest)" (orb-cli built and tested, and orb render run, with no libasound2-dev) and "clippy and test (ubuntu-latest)".
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

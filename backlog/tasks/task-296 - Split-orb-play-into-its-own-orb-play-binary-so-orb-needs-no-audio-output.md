@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@agent-worker'
 created_date: '2026-11-24T18:02:00Z'
-updated_date: '2026-11-30T13:01:00Z'
+updated_date: '2026-11-30T14:21:00Z'
 labels:
   - cli
   - player
@@ -85,6 +85,8 @@ Only a CI run can prove: AC 2's Linux part (new ci.yml job `cli`, no libasound2-
 Not confirmed: the `pkg-config --exists alsa` line in the cli job only prints whether the runner has libasound already.
 
 Review round 1 (send back, 3 items), fixed in the amended commit: (1) play_stub.rs header wrapped to 100 columns (no line over 100 now); (2) docs/building.md quotes the message exactly: "orb: error: orb play needs orb-play next to orb: <path> not found"; (3) ci.yml job `cli`: the check now lists the whole tree with `cargo tree -p orb-cli --locked --prefix none` into a file (a cargo error fails the step) and then greps for a `cpal ` line; checked locally: 0 cpal lines, tree lists clap. YAML and actionlint clean. orb-cli tests, clippy and fmt rerun clean.
+
+2026-11-30, after the push of 2a195a2: CI run 46435959850 passed on every job, including "orb without audio libraries (ubuntu-latest)" (orb-cli built and tested, and orb render run, with no libasound2-dev) and "clippy and test (ubuntu-latest)".
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
