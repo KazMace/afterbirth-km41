@@ -614,7 +614,8 @@ impl SongDevice for Tr808 {
         let base = if self.song_mode { self.pat_start } else { 0 };
         let period = 48 * len as u32;
         if period == 0 {
-            // `div` by zero in the original; no file has a pattern of length 0
+            // not as the original (OB-27, task-337): its `div` at 0x10027713 faults here
+            // (a divide error) on every call; orb skips the step
             return;
         }
         // 0x10027713: unsigned (t - base) % (48*len); the step is the signed quotient by 48
@@ -649,6 +650,8 @@ impl SongDevice for Tr808 {
         let at = 2 + 12 * step as usize;
         let row: [u8; 12] = {
             let p = self.pattern(pat);
+            // a step past the 16th (a length of 17..255) reads zeros, no hit; the original
+            // reads the bytes after the pattern (OB-27, task-337)
             std::array::from_fn(|i| p.get(at + i).copied().unwrap_or(0))
         };
         // 0x10027821: f32(AC * accent level * 0.03125f + 1.0)

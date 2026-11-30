@@ -298,7 +298,54 @@ Parse `sub_43414D` + `sub_434202` + `sub_434309` (via `sub_4344E1`), pack `sub_4
 Bit 4 set means **rest** (pause): every step of `Silent Default Song.rbs` is `00 10`, and the DLL
 note-on plays when `step[5] == 0` (0x10023E04). RBS42.txt's "bit 4 = Pause/Note" means 1 = pause.
 
+[C] task-319 (orb `tb303.rs` `note_on`): the tone byte is copied unchecked and used only in the
+note-on's `semis = (int16)(note + 12*up - 12*down)` (0x10023E61), so a tone 13..24 without the up
+flag plays exactly as tone - 12 with it; the pitch indexes the 6144-entry table `PITCH[pitch >>
+4]` with `pitch >> 4 = (tune + semis) * 64 + 3072`, which runs past the table once `tune + semis`
+reaches 48 (task-335). No song of the corpus or of the user's third-party collection has a tone
+above 12 or a flag bit 5..7 (the bits the parse drops). A rest step's note-on still sets the
+pitch, the slide flag and the accent coefficients (0x10023CD4); 2 250 corpus steps and 877 590
+third-party steps are rests that keep a note or a flag.
+
 The pattern flag 0 = shuffle off selects the unshuffled tick in the step function (0x100253D0).
+
+**The pattern length** [C] task-319, for the 303, the 808 and the 909 alike. The exe's header
+parse copies the shuffle flag and the length unchanged (303 `sub_434202`, 808 `sub_432E6E`, 909
+`sub_43363E`: two byte moves each), so a file's length 0..255 reaches the DLL. Each step function
+takes the position in the pattern as the unsigned `(t - base) mod (48*len)` by `div` (303
+0x10025423 in `sub_100253A0`, 808 0x10027713 in `sub_10027690`, 909 0x1002AB49 in
+`sub_1002AAC0`) and the step as that over 48 (`idiv`, kept `& 0xFFFF` by the 303 and the 909, `&
+0xFF` by the 808), so a pattern plays `len` steps of a 16th, 0..len-1. Nothing bounds the step:
+the step's bytes are read at `pattern + 2 + 6*step` (303, 0x1002557D..0x10025582) or `pattern + 2
++ 12*step` (808 0x1002780F, 909 0x1002AC98). The patterns are 98 bytes apart in the 303 (`+0x3C +
+98p`) and 194 in the drums (808 `+0x50 + 194p`, 909 `+0x51 + 194p`), 2 header bytes and 16
+steps, so:
+
+- **A length of 0** makes the `div` divide by zero, a divide error, on every call of the step
+  function, before the bar line where a new pattern would be taken (303 0x1002553F, 808
+  0x100277CD, 909 0x1002AC4E): the device never leaves that pattern. The render call faults as
+  the PCF's does (OB-6), [G] with the same effect: that call and every later one end there, so
+  the export repeats a stale buffer from that point (OB-8). The divide comes before the enabled
+  check, so a disabled device's current pattern faults too. [OB-27](original_bugs.md).
+- **A length of 17..255** plays the steps after the 16th from the bytes after the pattern: step
+  16 is the next pattern's shuffle flag and length followed by its step 0 shifted by two bytes
+  (an 808 or 909 step 16 has AC, byte 0, = the next pattern's shuffle flag and the bass drum,
+  byte 1, = its length, so it hits the bass drum whenever that length is not 0; a 303 step 16
+  has the note = the flag and the slide = the length), and so on; past the last pattern (p = 31) the steps read the device's own state
+  live parameter block (303 `+0xC7C`, 808 `+0x1890`, 909 `+0x1891`: the enable flag, the
+  pending pattern, then the knobs) and, for long lengths, further into the object [G: what lies
+  there].
+  [OB-27](original_bugs.md).
+- **orb** differs on both (`tb303.rs`, `tr808.rs`, `tr909.rs` `step`): a length of 0 skips the
+  step function's whole call (the device stays silent and on that pattern; the rest of the song
+  plays), and a step past the 16th reads zeros: on a drum no hit; on the 303 rest = 0, so it
+  plays note 0 (a C) with the gate open, no accent and no slide (`note_on`). The follow-up is
+  task-337.
+- **The songs.** No corpus song has a pattern length of 0 or above 16. In the user's third-party
+  collection (6493 files) only `rebirth.km.ru/dimych/love_sees_no_colour.rbs` has one: 909 D2
+  and D3, length 32, which neither the device data nor any track event selects (its 909 plays
+  A1..A7 and D8). Its render equals rbhost's (sha256 e9025b0a...), which shows only that an
+  unplayed pattern does not matter; no song checks either case against the original.
 
 ### 4.7 TR-808, `3/56`, 6240 bytes
 
@@ -314,6 +361,8 @@ Parse `sub_432C58` (with the file version) + `sub_432E6E` + `sub_432F8D` (via `s
 
 The accent column (i = 0) is a normal 0/1 byte. The 808 step function uses it as
 `accent = f32(acc*AC*0.03125f + 1)` (`docs/initial_investigation.md` §7.2).
+
+A length of 0 or above 16 (the step function `sub_10027690`): §4.6, "The pattern length".
 
 ### 4.8 TR-909, `4/73`, 6241 bytes
 
@@ -340,10 +389,16 @@ Parse `sub_43348D` + `sub_43363E` + `sub_43375D` (via `sub_43392A`), pack `sub_4
   LowTomDecay. The TRAK controller 0x10 is not affected. (A defect of the original:
   [OB-1](original_bugs.md).)
 - **Step values.** The DLL step function `0x1002AAC0` reads them raw: 1 or 3 → base×0.8, 2 or 4 →
-  base×2.0, values > 2 also flam. With RBS values: 0 off, 1 on, 2 accented, 3 flam (at the 1 level);
-  4 never occurs. There is no shift to 1..4.
+  base×2.0, values > 2 also flam. With RBS values: 0 off, 1 on, 2 accented, 3 flam (at the 1 level).
+  There is no shift to 1..4. [C] task-319 (orb `tr909.rs` `step`, from the step function): the
+  main pass skips any other value, so 4 is a hit at ×2.0 with the flam and every value from 5 up
+  plays only the flam pass's retrigger (×1.5, 0x1002B320), all alike. The panel writes 0..3; in
+  the user's third-party collection one step holds 4 and 466 hold 32 (one song). The AC byte
+  enters `base` linearly, so every AC value sounds different (288 corpus steps hold 1, 42
+  third-party steps 32).
 - The AC column holds 0 or 2 in the shipped songs; `base = AC*acc*0.03125 + 1` (0x1002ACD1), so a 909
   accent step weighs twice an 808 one.
+- A length of 0 or above 16 (the step function `sub_1002AAC0`): §4.6, "The pattern length".
 
 ### 4.9 Constructor defaults of the automatable parameters [C] (task-034)
 
@@ -1304,3 +1359,57 @@ vintage flag still limited to 4.2 and later.
 File > Info runs every frame, so with a player it takes the last event from the engine's tracks
 and the rest from `SongFacts::of_source_no_events` (the same facts, no load); `of_source` runs
 the load once, for `orb info` and a window without a player.
+
+## 15. The song as JSON: `orb to-json` / `orb from-json` (task-319)
+
+The user-facing guide is `docs/song_json.md`. `orb help song-json` prints it: the binary embeds it
+with `include_str!`, and the guide names no repository path. The developer side follows.
+
+**Code.**
+- `crates/rbs/src/json.rs` writes and reads both documents and their shared pattern object:
+  the song (`song-v1`) and the clipboard pattern (`pattern-v1`).
+- `crates/orb-cli/src/songjson.rs` holds the commands.
+- `crates/orb-ui/src/pattern_json.rs` converts the link's pattern bytes for Edit > Copy/Paste
+  Pattern.
+- `tools/song_schema.py` writes the schemas `schema/song-v1.json` and `schema/pattern-v1.json`;
+  a cargo test runs its `--check`. `tools/build_site.py` copies them to the site.
+
+**What to-json writes** is the song as the engine holds it after the original's load, not the
+file. `songjson::engine_view` takes:
+- the converted song from `orb_engine::load::convert` / `convert_1x`:
+  - the 4.0 mixer conversion of section 4.1;
+  - the 4.1 channels, all enabled;
+  - the vintage byte, 0 before 4.2;
+  - the pre-4.2 808 tom tuning of section 4.7;
+  - a 1.x import, section 12;
+- the events the load accepts, at the positions it gives them. After a dropped tick the running
+  position does not advance (section 5).
+
+Each track is written as the DLL's list after the inserts (`sub_10014750`, section 12.6): one
+value per tick and controller, the last inserted, sorted by position and controller. A 1.x
+song's 909 is written disabled (the import's `4/74 {0, 0}`, section 12). from-json writes RBS
+4.2, so the order of a tick's events changes. That the order does not matter is a guess [G]: no
+`setParam` is known to read another controller of the same tick, and the renders of all 169
+corpus songs and 6493 third-party files are equal.
+
+**Values written as their equals** (sections 4.6 and 4.8):
+- a pattern's shuffle byte, as `!= 0`;
+- an 808 step byte, as `!= 0` (`sub_432F8D`);
+- a 909 drum byte from 5 up, as 5 (`"g"`);
+- a 303 tone of 13..24 without "up", as tone - 12 with it.
+
+No load reads the following, so they are dropped: the 303 flag bits 5..7, the reserved bytes,
+junk after strings, the USRI tail and the track trailers. The 909's pattern-mode
+`mid_tom_decay` is the low tom's (OB-1), and the guide says so.
+
+**Text.** A line break is `"\n"` in JSON and CR in the file (section 13). A file's CR LF (6
+third-party songs) comes back as CR, which `orb info` shows the same.
+
+**Checked** by `crates/orb-cli/tests/songjson.rs`. Every song of `tests/songs` and, gated on
+`ORB_THIRDPARTY_SONGS_DIR`, every third-party song gives a 4.2 song with:
+- the same globals and track lists;
+- the same device blocks, as they play;
+- the same `orb info` facts and render;
+- a document valid against the schema.
+
+That is 169 corpus songs and 6493 third-party files (5266 RBS 4.x, 1227 1.x).

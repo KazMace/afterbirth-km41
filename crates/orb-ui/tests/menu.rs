@@ -1243,7 +1243,10 @@ fn a_focused_field_keeps_the_clipboard_events_and_the_keys() {
     // the paste went into the field
     let web = &h.app.doc.source.usri.web_page;
     // (a one-line field takes the text without its line breaks, and only so many characters)
-    assert!(web.contains("\"openrb338\": \"pattern\""), "{web:?}");
+    assert!(
+        web.contains("\"$schema\": \"https://pingw33n.github.io"),
+        "{web:?}"
+    );
 }
 
 #[test]

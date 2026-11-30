@@ -924,7 +924,7 @@ fn the_edit_menus_pattern_commands_follow_the_focused_editor() {
         // Paste: into the editor's pattern, the device checked against the editor's
         h.app
             .clipboard
-            .copied(&orb_ui::pattern_json::to_json(q, &other));
+            .copied(&orb_ui::pattern_json::to_json(q, &other).unwrap());
         h.app.command(Cmd::PastePattern);
         assert_eq!(
             h.pattern(r, 5),
@@ -936,7 +936,7 @@ fn the_edit_menus_pattern_commands_follow_the_focused_editor() {
         let empty = link::emptied_pattern(r, &mine);
         h.app
             .clipboard
-            .copied(&orb_ui::pattern_json::to_json(r, &empty));
+            .copied(&orb_ui::pattern_json::to_json(r, &empty).unwrap());
         h.app.command(Cmd::PastePattern);
         assert_eq!(
             h.pattern(r, 5),

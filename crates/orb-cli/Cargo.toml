@@ -42,3 +42,5 @@ ctrlc = { version = "3.5.2", optional = true }
 # The gated tests' external inputs (task-121); a dev-dependency cycle (it uses orb_cli::cd).
 orb-testkit = { path = "../orb-testkit" }
 tempfile = "3.27.0"
+# JSON Schema draft 2020-12, for the song and pattern schemas (task-319).
+boon = "0.6.1"

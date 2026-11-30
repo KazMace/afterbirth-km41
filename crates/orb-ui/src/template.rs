@@ -2,7 +2,8 @@
 //! 303, the bass in the second, and one each in the 808 and the 909. Every other pattern stays
 //! empty, and knobs and settings stay as a new song has them.
 //!
-//! The patterns are `assets/patterns/*.json` in the Edit > Copy Pattern format
+//! The patterns are `assets/patterns/*.json` in the Edit > Copy Pattern format (task-319's
+//! clipboard document)
 //! ([`crate::pattern_json`]), embedded and parsed when a new song is made. This is a UI
 //! template over the engine's empty song (`rbs::Song::empty`, the CLI and the corpus are not
 //! changed); a song opened from a file does not get it.
@@ -53,22 +54,29 @@ pub fn apply(e: &mut Engine) {
 mod tests {
     use super::*;
 
-    /// The files are the ones the task gave: bytes pinned by SHA-256.
+    /// The patterns are the ones task-288 gave (the bytes pinned by SHA-256, unchanged since the
+    /// files were rewritten in the clipboard format of task-319), and each file is exactly the
+    /// text Edit > Copy Pattern writes of its pattern.
     #[test]
-    fn files_are_verbatim() {
+    fn files_are_the_copies_of_the_given_patterns() {
         use sha2::{Digest, Sha256};
         let want = [
-            "43f5915b465e5ed5f9c8f5763f0e1a8f5a0ea442d755f7d3dd6dc00e95c42cb4",
-            "5ad14e134348b9d1e37327990ca61bf7dffce8ea695269b540ae5b1c4d7a5ce8",
-            "8cee68c8aea7443559a3f774f80a3114268644ed4180096e108e8756802bcd2f",
-            "0c63e002b4043e81f3992e235e668de3d81fd3e47a25e371dd777a2b31c04fc6",
+            "78c37697710ef78f6e8da93350304d47979ee7fa795b181ee7e01396a6296aa2",
+            "f3a44cdc291f53395a7682da73f47ba4971529bd5bfd7fbcaa87df652687eb79",
+            "2e01f756a8a72c723431e62165921f53a00003459defdbc6ad1ade4adb719adc",
+            "cc74796ac3a6eca603421a3f2120d0b260c66a37be74001f00f9e87b6f0302cb",
         ];
-        for (f, w) in FILES.iter().zip(want) {
-            let h: String = Sha256::digest(f.as_bytes())
+        for (r, (bytes, w)) in a1().iter().zip(want).enumerate() {
+            let h: String = Sha256::digest(bytes)
                 .iter()
                 .map(|b| format!("{b:02x}"))
                 .collect();
-            assert_eq!(h, w);
+            assert_eq!(h, w, "row {r}");
+            assert_eq!(
+                pattern_json::to_json(r, bytes).unwrap(),
+                FILES[r],
+                "row {r}"
+            );
         }
     }
 

@@ -391,6 +391,34 @@ status is a judgment call.
   reads it before the next chase.
 - **Home.** `docs/initial_investigation.md` section 5.3.
 
+### OB-27: the 303, 808 and 909 step functions bound neither the pattern length nor the step [C: the code; G: the effect]
+
+- **What.** The step position is the unsigned `(t - base) mod (48*len)` and the step that over
+  48, with no check of the length (0..255 from the file) or of the step against the 16 steps a
+  pattern holds. A length of 0 divides by zero; a length above 16 reads its steps past the
+  pattern.
+- **Where.** The `div`: 303 0x10025423 (`sub_100253A0`), 808 0x10027713 (`sub_10027690`), 909
+  0x1002AB49 (`sub_1002AAC0`). The step's bytes: 303 `pattern + 2 + 6*step`
+  (0x1002557D..0x10025582), 808 and 909 `pattern + 2 + 12*step` (0x1002780F, 0x1002AC98). The
+  exe's header parse copies the length unchanged (`sub_434202`, `sub_432E6E`, `sub_43363E`).
+- **Trigger.** A song whose device plays a pattern of length 0 or 17..255 (its data or a track
+  event selects it). The panel sets 1..16 only.
+- **Effect.** Length 0: a divide error on every call of the step function, before the bar-line
+  latch, so the device never leaves the pattern, enabled or not; the render call faults as in
+  OB-6 and the export repeats a stale buffer (OB-8) [G: by analogy with OB-6, not run]. Length
+  17..255: step 16 is the next pattern's shuffle flag and length, then its steps shifted by two
+  bytes (a drum step 16 has AC, byte 0, = the next pattern's shuffle flag and the bass drum,
+  byte 1, = its length, so the bass drum hits whenever that length is not 0); past pattern
+  31 the device's live parameter block (303 `+0xC7C`, 808 `+0x1890`, 909 `+0x1891`) and the
+  object beyond [G: its content].
+- **Corpus.** None. In the user's third-party collection only `love_sees_no_colour.rbs` holds such
+  patterns (909 D2 and D3, length 32), and it never plays them.
+- **orb.** Deviates on both, to be modeled by task-337: `tb303.rs`, `tr808.rs`, `tr909.rs`
+  `step` return at once on a length of 0 (that device is silent and stays on the pattern; the
+  song plays on) and read zeros for a step past the 16th (no hit on a drum; on the 303 a C with
+  the gate open, since rest is 0).
+- **Home.** `docs/song_load.md` section 4.6, "The pattern length".
+
 ## 3. Export (Rebirth.exe)
 
 See OB-8 for the unclean buffer.

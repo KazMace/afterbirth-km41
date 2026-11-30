@@ -1556,7 +1556,14 @@ impl App {
         };
         let bytes = link.pattern(r, p).to_vec();
         let (row, name) = (ROW_NAMES[r], pattern_name(p));
-        let text = crate::pattern_json::to_json(r, &bytes);
+        let text = match crate::pattern_json::to_json(r, &bytes) {
+            Ok(text) => text,
+            Err(why) => {
+                // a 303 tone no note name stands for (only a file can hold one)
+                self.status = Some(format!("{row}: {name} cannot be copied: {why}"));
+                return;
+            }
+        };
         // a memory clipboard has it at once; the system's gets it at the end of the frame
         self.clipboard.copied(&text);
         self.clip_text = Some(text);
@@ -1590,8 +1597,8 @@ impl App {
     /// `text`, the clipboard's text, into pattern `p` of row `r`: nothing is written, and the
     /// status says why, unless the text is a valid pattern of the row's device.
     pub(crate) fn paste_text_at(&mut self, r: usize, p: u8, text: &str) {
-        use crate::pattern_json::{Refused, parse};
-        let pattern = match parse(text) {
+        use crate::pattern_json::{Refused, parse_for};
+        let pattern = match parse_for(text, ROW_KINDS[r]) {
             Ok(pattern) => pattern,
             Err(Refused::NotPattern) => {
                 self.status = Some("The clipboard holds no pattern".into());

@@ -275,6 +275,9 @@ def main(argv=None):
         shutil.copy(os.path.join(src, name), a.out)
     for folder in ("img", "fonts"):
         shutil.copytree(os.path.join(src, folder), os.path.join(a.out, folder))
+    # the JSON Schemas of the song and pattern documents, at the URLs their "$schema" names
+    # (task-319, docs/song_json.md)
+    shutil.copytree(os.path.join(ROOT, "schema"), os.path.join(a.out, "schema"))
     with open(os.path.join(a.out, "index.html"), "w", encoding="utf-8") as f:
         f.write(page)
     with open(os.path.join(a.out, "sitemap.xml"), "w", encoding="utf-8") as f:

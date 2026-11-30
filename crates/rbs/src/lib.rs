@@ -32,6 +32,7 @@
 
 use std::fmt;
 
+pub mod json;
 pub mod rb1x;
 
 /// Names of the nine TRAK tracks, in file order.

@@ -1,5 +1,6 @@
 //! Edit > Copy Pattern puts the pattern on the clipboard as JSON and Paste reads it back
-//! (task-287, docs/ui_spec.md section 16). The apps here keep their memory clipboard
+//! (task-287, task-319; docs/ui_spec.md section 16, docs/song_json.md). The apps here keep their
+//! memory clipboard
 //! (`Clipboard::Memory`, the default): no test touches the real system clipboard.
 
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ use orb_ui::layout::{PANEL_H, PANEL_W};
 use orb_ui::link::{self, Link};
 use orb_ui::menu::Cmd;
 use orb_ui::model::Panel;
-use orb_ui::pattern_json::{Refused, parse, to_json};
+use orb_ui::pattern_json::{parse, parse_for, to_json};
 
 struct Harness {
     ctx: egui::Context,
@@ -73,12 +74,30 @@ impl Harness {
     }
 }
 
-/// A pattern of row `r` with every byte a different value, including the ones the readable form
-/// names nothing for.
+/// A pattern of row `r` with every byte a different value a song file can hold: 303 tones
+/// 0..12 and flags 0/1, 808 steps 0/1, 909 drums 0..4 and accents 0..255.
 fn odd_pattern(r: usize) -> Vec<u8> {
     let len = if r < 2 { 98 } else { 194 };
     let mut b: Vec<u8> = (0..len).map(|i| (i * 37 + 11) as u8).collect();
-    // the length is the one byte a paste checks (1 to 16)
+    for i in 0..16 {
+        if r < 2 {
+            let s = &mut b[2 + 6 * i..8 + 6 * i];
+            s[0] %= 13;
+            for f in &mut s[1..] {
+                *f &= 1;
+            }
+        } else {
+            for (c, x) in b[2 + 12 * i..14 + 12 * i].iter_mut().enumerate() {
+                if r == 2 {
+                    *x &= 1;
+                } else if c > 0 {
+                    *x %= 5;
+                }
+            }
+        }
+    }
+    // the length is the one byte a paste checks (1 to 16); the shuffle flag is on or off
+    b[0] = 1;
     b[1] = 13;
     b
 }
@@ -117,21 +136,19 @@ fn every_corpus_pattern_round_trips() {
         for r in 0..4 {
             for p in 0..32 {
                 let bytes = link.pattern(r, p).to_vec();
-                let text = to_json(r, &bytes);
                 if !(1..=16).contains(&bytes[1]) {
-                    // a length outside 1 to 16: the copy writes it, the paste refuses it
+                    // a length outside 1 to 16 is not copied: a paste would refuse it
+                    let e = to_json(r, &bytes).unwrap_err();
                     assert!(
-                        text.contains(&format!("\"length\": {},", bytes[1])),
-                        "{text}"
-                    );
-                    assert!(
-                        matches!(parse(&text), Err(Refused::Invalid(_))),
-                        "{song:?} row {r} pattern {p}"
+                        e.starts_with("length "),
+                        "{song:?} row {r} pattern {p}: {e}"
                     );
                     bad_length += 1;
                     continue;
                 }
-                let got = parse(&text).unwrap_or_else(|e| panic!("{song:?} {r} {p}: {e:?}"));
+                let text = to_json(r, &bytes).unwrap();
+                let got = parse_for(&text, ["303", "303", "808", "909"][r])
+                    .unwrap_or_else(|e| panic!("{song:?} {r} {p}: {e:?}"));
                 assert_eq!(got.bytes, bytes, "{song:?} row {r} pattern {p}\n{text}");
                 patterns += 1;
             }
@@ -193,44 +210,48 @@ fn cut_puts_the_text_on_the_clipboard_and_the_editors_paste_it_back() {
 #[test]
 fn a_refused_text_writes_nothing_and_says_why() {
     let mut h = Harness::new();
-    let good = to_json(2, &odd_pattern(2));
-    let wrong_device = to_json(3, &odd_pattern(3));
+    let good = to_json(2, &odd_pattern(2)).unwrap();
+    let wrong_device = to_json(3, &odd_pattern(3)).unwrap();
+    let v1 = concat!(
+        "{\"openrb338\": \"pattern\", \"version\": 1, \"device\": \"808\", ",
+        "\"length\": 16, \"shuffle\": false, \"steps\": []}"
+    );
     let cases: Vec<(String, &str)> = vec![
         ("hello".into(), "The clipboard holds no pattern"),
         ("".into(), "The clipboard holds no pattern"),
-        (
-            "{\"openrb338\": \"pattern\"".into(),
-            "The clipboard holds no pattern",
-        ),
+        ("{\"$schema\": ".into(), "The clipboard holds no pattern"),
         ("{\"a\": 1}".into(), "The clipboard holds no pattern"),
+        // the clipboard format of task-287 is not read (the user's decision, task-319)
+        (v1.into(), "The clipboard holds no pattern"),
         (wrong_device, "The clipboard holds a 909 pattern"),
         (
-            good.replace("\"version\": 1", "\"version\": 2"),
-            "The clipboard's pattern is not valid: version 2 is not supported",
+            good.replace("pattern-v1", "pattern-v2"),
+            "The clipboard's pattern is not valid: pattern-v2 is not supported",
         ),
         (
             good.replace("\"device\": \"808\"", "\"device\": \"TR-808\""),
-            "The clipboard's pattern is not valid: \"device\" must be",
+            "The clipboard's pattern is not valid: /device: must be",
         ),
         (
             good.replacen("\"bd\": ", "\"bx\": ", 1),
-            "The clipboard's pattern is not valid: step 1 has the unknown key \"bx\"",
+            "The clipboard's pattern is not valid: /lanes: unknown key \"bx\"",
         ),
         (
-            good.replacen("\"ac\": ", "\"ac\": \"loud\", \"x\": ", 1),
-            "The clipboard's pattern is not valid: step 1",
+            good.replacen("\"bd\": \"", "\"bd\": \"X", 1),
+            "The clipboard's pattern is not valid: /lanes/bd: 'X' is not a step",
         ),
         (
-            good.replace("\"length\": ", "\"length\": 300, \"len\": "),
-            "The clipboard's pattern is not valid:",
+            good.replace("\"length\": 13,", "\"length\": 13, \"length\": 12,"),
+            "The clipboard's pattern is not valid: not valid JSON: the key \"length\" is written \
+             twice",
         ),
         (
             good.replace("\"length\": 13", "\"length\": 0"),
-            "The clipboard's pattern is not valid: \"length\" must be 1 to 16, not 0",
+            "The clipboard's pattern is not valid: /length: must be 1 to 16, not 0",
         ),
         (
             good.replace("\"length\": 13", "\"length\": 17"),
-            "The clipboard's pattern is not valid: \"length\" must be 1 to 16, not 17",
+            "The clipboard's pattern is not valid: /length: must be 1 to 16, not 17",
         ),
     ];
     h.select(2, 4);
@@ -253,26 +274,89 @@ fn a_refused_text_writes_nothing_and_says_why() {
     assert_eq!(h.pattern(2, 4), odd_pattern(2));
 }
 
-/// The readable form: an 808 step is one line of booleans, a 909 drum is a word.
+/// The readable form: one lane of 16 steps per instrument, a 909 step a character.
 #[test]
 fn the_text_is_readable() {
     let mut b = vec![0u8; 194];
     b[0] = 1;
     b[1] = 12;
     b[2..14].copy_from_slice(&[2, 3, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0]);
-    let text = to_json(3, &b);
+    let text = to_json(3, &b).unwrap();
     assert!(
-        text.starts_with("{\n  \"openrb338\": \"pattern\",\n  \"version\": 1,\n"),
+        text.starts_with(
+            "{\n  \"$schema\": \
+             \"https://pingw33n.github.io/OpenRB-338/schema/pattern-v1.json\",\n  \"device\": \
+             \"909\",\n"
+        ),
         "{text}"
     );
     assert!(text.contains("\"shuffle\": true"), "{text}");
     assert!(text.contains("\"length\": 12"), "{text}");
-    assert!(
-        text.contains(concat!(
-            "{\"ac\": true, \"bd\": \"flam\", \"sd\": \"off\", \"lt\": \"low\", ",
-            "\"mt\": \"high\", \"ht\": \"off\""
-        )),
-        "{text}"
+    assert!(text.contains("\"bd\": \"f... .... .... ....\","), "{text}");
+    assert!(text.contains("\"lt\": \"x... .... .... ....\","), "{text}");
+    assert!(text.contains("\"mt\": \"X... .... .... ....\","), "{text}");
+    assert_eq!(text.lines().count(), 6 + 12 + 2, "one line per lane");
+}
+
+/// A pattern object of a song document (`orb to-json`, docs/song_json.md) pastes as it is, and a
+/// pattern copied in the app is the song document's pattern object (task-319).
+#[test]
+fn a_song_documents_pattern_object_pastes_and_a_copy_goes_into_a_song() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let song = root.join("tests/songs/shipped/Fast Forward.rbs");
+    let doc = orb_cli::songjson::to_json(&song).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&doc).unwrap();
+    let mut h = Harness::new();
+    h.app.open_now(&song);
+    let names = ["303-1", "303-2", "808", "909"];
+    for (r, dev) in names.iter().enumerate() {
+        let theirs = h.pattern(r, 0);
+        // the object of A1 as text, pasted into A2 of the same row
+        let obj = serde_json::to_string_pretty(&v["patterns"][dev]["A1"]).unwrap();
+        h.select(r, 1);
+        h.app.clipboard.copied(&obj);
+        h.app.command(Cmd::PastePattern);
+        h.frame(vec![]);
+        assert_eq!(h.pattern(r, 1), theirs, "row {r}: {obj}");
+        // a copy of A1, its pattern object put into a song document: from-json gives A1
+        h.select(r, 0);
+        let text = h.copy();
+        let mut clip: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let o = clip.as_object_mut().unwrap();
+        o.remove("$schema");
+        o.remove("device");
+        let mut d = serde_json::json!({ "$schema": rbs::json::SONG_SCHEMA });
+        d["patterns"] = serde_json::json!({ *dev: { "C5": clip } });
+        let s = rbs::json::song_from_json(&d.to_string(), &rbs::json::default_song()).unwrap();
+        let p = match r {
+            0 | 1 => rbs::json::Pattern::Tb303(s.tb303[r].patterns[20].clone()),
+            2 => rbs::json::Pattern::Drum(rbs::DrumKind::Tr808, s.tr808.patterns[20].clone()),
+            _ => rbs::json::Pattern::Drum(rbs::DrumKind::Tr909, s.tr909.patterns[20].clone()),
+        };
+        let back = rbs::json::clipboard_text(["303", "303", "808", "909"][r], &p).unwrap();
+        assert_eq!(back, text, "row {r}");
+    }
+}
+
+/// A pattern longer than 16 steps (a third-party song holds 32) is not copied: the status says
+/// why and the clipboard keeps what it held, since a paste would refuse the text (task-319).
+#[test]
+fn a_pattern_the_clipboard_cannot_hold_is_not_copied() {
+    let mut h = Harness::new();
+    let mut b = odd_pattern(3);
+    b[1] = 32;
+    h.select(3, 2);
+    h.set(3, 2, &b);
+    h.app.clipboard.copied("before");
+    h.app.command(Cmd::CopyPattern);
+    h.frame(vec![]);
+    assert_eq!(
+        h.app.status.as_deref(),
+        Some("909: A3 cannot be copied: length 32; the clipboard holds 1 to 16")
     );
-    assert_eq!(text.lines().count(), 7 + 16 + 2, "one line per step");
+    assert_eq!(h.app.clipboard.read().as_deref(), Some("before"));
+    // nor cut: the pattern stays
+    h.app.command(Cmd::CutPattern);
+    h.frame(vec![]);
+    assert_eq!(h.pattern(3, 2), b);
 }

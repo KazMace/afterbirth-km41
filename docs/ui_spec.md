@@ -1140,11 +1140,13 @@ read, and what it leaves out.
   the system clipboard
   (`ViewportCommand::RequestPaste`), so it takes the path of Ctrl/Cmd+V. A press on an open menu
   or a window over the panel does not move the row focus (`App::focus_click`).
-- **The pattern on the clipboard** (task-287; `crates/orb-ui/src/pattern_json.rs`,
-  `clipboard.rs`).
+- **The pattern on the clipboard** (task-287, task-319; `crates/orb-ui/src/pattern_json.rs`
+  over `crates/rbs/src/json.rs`, `clipboard.rs`; `docs/song_json.md` section 7).
   - **Copy** writes the text with `ctx.copy_text` at the end of the frame (eframe and
     egui-baseview both write it to the system clipboard), from the pattern's bytes as the
-    link holds them (`Link::pattern`: 98 bytes for a 303, 194 for an 808 or a 909).
+    link holds them (`Link::pattern`: 98 bytes for a 303, 194 for an 808 or a 909). A 303 tone
+    no note name stands for (above 24, or above 12 with "up"; only a crafted file holds one)
+    is not copied: the status line says "303-1: A1 cannot be copied: step N: ...".
   - **Paste** gets the text from egui's Paste event (Ctrl/Cmd+V, the standalone's Edit menu), or
     reads the system clipboard directly (`Clipboard::System`, arboard) where egui gives no
     event: the plugin's Edit menu (egui-baseview reads the clipboard on a paste key only, which
@@ -1154,90 +1156,56 @@ read, and what it leaves out.
     the system's, so no test touches the real clipboard; two apps of a test share one memory
     clipboard (`tests/pattern_clipboard.rs`).
   - **Refusals**: nothing is written, and the status line says "The clipboard holds no
-    pattern" (no JSON, or JSON without `"openrb338": "pattern"`: the clipboard holds something
-    else), "The clipboard holds a 909 pattern" (a valid pattern of another device: a 303
-    pattern pastes into either 303 row, an 808 or a 909 only into its own), or "The clipboard's
-    pattern is not valid: <reason>" (a wrong version, device, missing, unknown or misspelled
-    key, a value out of range, not 16 steps). The check covers every value before the one
-    `write_pattern` (with Undo, as before), so there is never a partial pattern.
-  - **The format** (version 1): one JSON object, 16 steps one to a line, written as below; a
-    paste takes any JSON layout, but exactly these keys (an unknown or missing key is
-    refused). The identifying `"openrb338": "pattern"` and `"version": 1` come first;
-    `"device"` is `"303"`, `"808"` or `"909"` (never a TB-/TR- name); `"length"` is the
-    pattern's length byte, a number 1 to 16 (a copy writes whatever byte the pattern holds,
-    but a paste refuses a length outside 1 to 16: "The clipboard's pattern is not valid:
-    "length" must be 1 to 16, not 0"); `"shuffle"` is the pattern's flag, `true` or
-    `false` (any other byte as its number, as the flag fields below); `"steps"` holds all 16
-    steps, also those past the length. A key written twice in one object is not an error: the
-    last one wins (serde_json's reading of an object); a long offending value or key is cut
-    to 40 characters in the status line.
-  - **Exact round trip.** Every byte of the pattern has a field, and a value the readable form
-    names is written as its name; any other byte is written as its number (0 to 255) in the
-    same field, and a paste takes a number in place of any name. So copy then paste gives back
-    the same bytes for every byte string whose length byte is 1 to 16 (`pattern_json.rs` tests
-    all 256 values at every position of the three layouts, the length byte aside, which it
-    checks is written and refused outside 1 to 16; `tests/pattern_clipboard.rs` takes all
-    20 864 patterns of the 163 songs of `tests/songs`, none of which has a length outside 1
-    to 16). The flag fields are `true` (1), `false` (0) or a number.
-  - **303 step**: `"note"` (the tone byte: `"C"`, `"C#"`, `"D"`, `"D#"`, `"E"`, `"F"`, `"F#"`,
-    `"G"`, `"G#"`, `"A"`, `"A#"`, `"B"`, `"C'"` for 0 to 12; a tone above 12 as its number),
-    `"slide"`, `"accent"`, `"up"` and `"down"` (transpose; flags) and `"gate"` (`"note"` for the
-    rest byte 0, `"pause"` for 1, else a number).
-  - **808 step**: `"ac"`, `"bd"`, `"sd"`, `"lt"`, `"mt"`, `"ht"`, `"rs"`, `"cp"`, `"cb"`, `"cy"`,
-    `"oh"`, `"ch"`, each a flag.
-  - **909 step**: `"ac"` (`false` for 0, `true` for 2, the accent the panel writes; any other
-    byte as its number) and the drums `"bd"`, `"sd"`, `"lt"`, `"mt"`, `"ht"`, `"rs"`, `"cp"`,
-    `"ch"`, `"oh"`, `"cc"`, `"rc"` (the order of the 909's pattern bytes), each `"off"` (0),
-    `"low"` (1), `"high"` (2), `"flam"` (3), or a number for a byte above 3.
-  - **Examples** (steps 3 to 16 are written the same way and left out here):
+    pattern" (no JSON, or JSON that is neither a pattern document nor a bare pattern object:
+    the clipboard holds something else; the version 1 text of task-287 is such, the user's
+    decision of 2026-11-30: no compatibility), "The clipboard holds a 909 pattern" (a valid
+    pattern of another device: a 303 pattern pastes into either 303 row, an 808 or a 909 only
+    into its own), or "The clipboard's pattern is not valid: <path>: <reason>" (another
+    schema version, a wrong device, an unknown key, a key written twice, a value out of range,
+    not 16 steps). The check covers every value before the one `write_pattern` (with Undo, as
+    before), so there is never a partial pattern.
+  - **The format** is the clipboard document of `schema/pattern-v1.json` (`docs/song_json.md`
+    sections 3 to 5 and 7): `"$schema"` (it identifies the text), `"device"` (`"303"`,
+    `"808"` or `"909"`, never a TB-/TR- name), then the song document's pattern object:
+    `"length"` (1 to 16: a copy refuses another length, as a paste does), `"shuffle"` (`true` or `false`), and `"steps"` (a 303: 16 tokens such as
+    `"C#^!~"`, `"."` for a pause) or `"lanes"` (an 808 or a 909: 12 strings of 16 steps,
+    `"x... x... x... x..."`). A paste takes any JSON layout. Paste also takes a bare pattern
+    object, as `orb to-json` writes one under `"patterns"` (no `"$schema"`, no `"device"`),
+    for the row it pastes into.
+  - **What round-trips.** The text keeps what plays: a 303 flag byte is on or off, an 808 step
+    byte is on or off (the load reads `!= 0`), a 909 drum byte 5..255 is `"g"` (the flam alone;
+    the step function plays them alike) and reads back as 5, a 909 accent byte other than 0, 1,
+    2 is a number in the lane's list form, a 303 tone 13..24 without "up" is written an octave
+    lower with "up" (the same pitch). So copy then paste gives back the bytes of every pattern
+    of length 1 to 16 a song file can hold (`tests/pattern_clipboard.rs` takes every pattern
+    of the songs of `tests/songs`), and a pattern that plays the same for any other
+    (`pattern_json.rs`). A length outside 1 to 16 (a third-party song holds 32) is not copied,
+    as a paste would refuse it: "303-1: A1 cannot be copied: length 32; the clipboard holds 1
+    to 16".
+  - **Example** (a 909 pattern; the 303 and 808 forms are in `docs/song_json.md`):
 
     ```json
     {
-      "openrb338": "pattern",
-      "version": 1,
-      "device": "303",
-      "length": 16,
-      "shuffle": false,
-      "steps": [
-        {"note": "C", "slide": false, "accent": true, "up": false, "down": false, "gate": "note"},
-        {"note": "C'", "slide": true, "accent": false, "up": false, "down": true, "gate": "pause"},
-        {"note": 13, "slide": 3, "accent": false, "up": false, "down": false, "gate": "note"}
-      ]
-    }
-    ```
-
-    ```json
-    {
-      "openrb338": "pattern",
-      "version": 1,
-      "device": "808",
-      "length": 12,
-      "shuffle": true,
-      "steps": [
-        {"ac": true, "bd": true, "sd": false, "lt": false, "mt": false, "ht": false, "rs": false, "cp": false, "cb": false, "cy": false, "oh": false, "ch": true},
-        {"ac": false, "bd": false, "sd": false, "lt": false, "mt": false, "ht": false, "rs": false, "cp": true, "cb": false, "cy": false, "oh": 5, "ch": false}
-      ]
-    }
-    ```
-
-    ```json
-    {
-      "openrb338": "pattern",
-      "version": 1,
+      "$schema": "https://pingw33n.github.io/OpenRB-338/schema/pattern-v1.json",
       "device": "909",
       "length": 16,
       "shuffle": false,
-      "steps": [
-        {"ac": true, "bd": "high", "sd": "off", "lt": "off", "mt": "off", "ht": "off", "rs": "off", "cp": "off", "ch": "low", "oh": "off", "cc": "off", "rc": "off"},
-        {"ac": 1, "bd": "off", "sd": "flam", "lt": "off", "mt": "off", "ht": "off", "rs": "off", "cp": "off", "ch": "off", "oh": "off", "cc": 4, "rc": "off"}
-      ]
+      "lanes": {
+        "ac": "X... .... X... ....",
+        "bd": "X... x... X... x...",
+        "sd": ".f.. x... .... x...",
+        "lt": ".... .... .... ....",
+        "mt": ".... .... .... ....",
+        "ht": ".... .... .... ....",
+        "rs": ".... .... .... ....",
+        "cp": ".... F... .... ....",
+        "ch": "x.x. x.x. x.x. x.x.",
+        "oh": ".... .... .... ....",
+        "cc": "g... .... .... ....",
+        "rc": ".... .... .... ...."
+      }
     }
     ```
-
-    (The examples' short lists show the layout only; a real copy and a paste need all 16
-    steps. The 303 example's third step holds the tone 13 and the slide byte 3, and the 808's
-    and the 909's second steps an `"oh"` 5, an `"ac"` 1 and a `"cc"` 4: values the readable
-    form has no word for, carried as numbers.)
 - **Not done.** The logo click (msg 58), and the mod's panel art (not drawn by decision, section 18). The song's own mod
   is applied (section 18). The computer keyboard is done (task-070, section 10) except PgUp/PgDn (no scrolling rack)
   and the drums' Shift+Tab.

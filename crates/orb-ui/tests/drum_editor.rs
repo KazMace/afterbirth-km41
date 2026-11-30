@@ -511,7 +511,7 @@ fn shift_clear_copy_paste_length_shuffle_and_their_undo() {
     p303[1] = 16;
     h.app
         .clipboard
-        .copied(&orb_ui::pattern_json::to_json(0, &p303));
+        .copied(&orb_ui::pattern_json::to_json(0, &p303).unwrap());
     h.frame(vec![]);
     h.press("Paste");
     assert_eq!(h.app.undo_name(), None, "nothing pasted");

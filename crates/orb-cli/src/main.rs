@@ -16,7 +16,7 @@ mod modcmd;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use orb_cli::encode::Format;
 use orb_cli::mods::ModOpts;
 use orb_cli::render::{Renderer, load_song, warn_unsupported};
@@ -24,7 +24,12 @@ use orb_cli::{Fail, fail};
 use orb_engine::song::{MAX_TICK, TICKS_PER_BAR};
 
 #[derive(Parser)]
-#[command(name = "orb", about = "ReBirth RB-338 engine reimplementation")]
+#[command(
+    name = "orb",
+    about = "ReBirth RB-338 engine reimplementation",
+    // `orb help` is ours: it also prints the guides (`orb help song-json`)
+    disable_help_subcommand = true
+)]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
@@ -123,6 +128,32 @@ enum Cmd {
         /// Print JSON instead of text.
         #[arg(long)]
         json: bool,
+    },
+    /// Write a song as readable JSON: what it sounds like and what orb info shows, for reading
+    /// and editing by hand or by an agent. RBS 4.x and ReBirth 1.x songs.
+    #[command(after_help = "The format: orb help song-json")]
+    ToJson {
+        /// The song, an .rbs file.
+        input: PathBuf,
+        /// The JSON file to write (default: standard output).
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Write the RBS 4.2 song of a JSON document (orb to-json's format). A value the document
+    /// omits takes the default of a new song, or with --merge-onto the base song's.
+    #[command(after_help = "The format: orb help song-json")]
+    FromJson {
+        /// The JSON document.
+        input: PathBuf,
+        /// The .rbs file to write.
+        #[arg(short, long, required_unless_present = "check")]
+        output: Option<PathBuf>,
+        /// Take every value the document omits from this song (.rbs, 4.x or 1.x).
+        #[arg(long, value_name = "SONG")]
+        merge_onto: Option<PathBuf>,
+        /// Only check the document (and the merge); write nothing.
+        #[arg(long, conflicts_with = "output")]
+        check: bool,
     },
     /// Render songs and compare each with its reference, byte for byte as a WAV: prints EQUAL
     /// or the first difference (frame, time, bar, channel, both values) per song, and exits 1
@@ -231,6 +262,46 @@ enum Cmd {
     /// Work with .rbm mods: recrypt, unpack, pack and pack-standard.
     #[command(name = "mod", subcommand)]
     Mod(ModCmd),
+    /// Print this message or the help of the given subcommand(s)
+    Help {
+        /// A command (`orb help render`, `orb help mod pack`) or a guide: song-json, the JSON
+        /// format of `orb to-json` and `orb from-json`.
+        #[arg(value_name = "COMMAND")]
+        topic: Vec<String>,
+    },
+}
+
+/// The guides `orb help GUIDE` prints.
+const GUIDES: [(&str, &str); 1] = [("song-json", include_str!("../../../docs/song_json.md"))];
+
+/// `orb help [TOPIC]`: a guide, or what `orb [COMMAND...] --help` prints.
+fn help(topic: &[String]) -> Result<(), Fail> {
+    if let [t] = topic
+        && let Some((_, text)) = GUIDES.iter().find(|g| g.0 == t)
+    {
+        print!("{text}");
+        return Ok(());
+    }
+    if let Some(t) = topic.first()
+        && Cli::command().find_subcommand(t).is_none()
+    {
+        let guides: Vec<&str> = GUIDES.iter().map(|g| g.0).collect();
+        return Err(fail(
+            2,
+            format!(
+                "no command or guide '{t}'. The guides: {}. The commands: orb --help",
+                guides.join(", ")
+            ),
+        ));
+    }
+    let mut args = vec!["orb".to_string()];
+    args.extend(topic.iter().cloned());
+    args.push("--help".into());
+    match Cli::try_parse_from(args) {
+        // the help, on standard output, exit 0; or the error of a wrong subcommand name
+        Err(e) => e.exit(),
+        Ok(_) => unreachable!("--help always ends the parse"),
+    }
 }
 
 #[derive(Subcommand)]
@@ -382,6 +453,31 @@ fn main() -> ExitCode {
             json,
         )
         .map(|out| print!("{out}")),
+        Cmd::ToJson { input, output } => {
+            orb_cli::songjson::to_json(&input).and_then(|text| match output {
+                Some(o) => orb_cli::fs::write(&o, text.as_bytes())
+                    .map_err(|e| fail(1, format!("{}: cannot write: {e}", o.display()))),
+                None => {
+                    print!("{text}");
+                    Ok(())
+                }
+            })
+        }
+        Cmd::FromJson {
+            input,
+            output,
+            merge_onto,
+            check,
+        } => orb_cli::songjson::convert(&input, merge_onto.as_deref()).and_then(|bytes| {
+            match (check, output) {
+                (false, Some(o)) => orb_cli::fs::write(&o, &bytes)
+                    .map_err(|e| fail(1, format!("{}: cannot write: {e}", o.display()))),
+                _ => {
+                    eprintln!("{}: valid", input.display());
+                    Ok(())
+                }
+            }
+        }),
         Cmd::Compare {
             names,
             reference,
@@ -451,6 +547,7 @@ fn main() -> ExitCode {
             force,
         }) => modcmd::unpack(&input, &output, force),
         Cmd::Mod(ModCmd::Pack { input, output }) => modcmd::pack(&input, &output),
+        Cmd::Help { topic } => help(&topic),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

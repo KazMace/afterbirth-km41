@@ -50,6 +50,8 @@ and Windows.
     five-minute song takes about a second and a half);
   - `orb play`: play a song without the UI;
   - `orb info`: print a song's facts (format, title, mod, tempo, loop), also as JSON;
+  - `orb to-json` and `orb from-json`: a song as readable, editable JSON and back
+    (`orb help song-json`);
   - `orb mod`: recrypt mods, and unpack a mod to a folder or pack one from it.
 - **Packages** for macOS (Apple silicon and Intel), Windows (x64 and ARM64) and Linux (x86_64 and
   ARM64).

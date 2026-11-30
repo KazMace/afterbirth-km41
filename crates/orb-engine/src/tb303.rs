@@ -669,10 +669,11 @@ impl SongDevice for Tb303 {
         let base = if self.song_mode { self.pat_start } else { 0 };
         let period = 48 * len as u32;
         if period == 0 {
-            // `div` by zero in the original; no file has a pattern of length 0
+            // not as the original (OB-27, task-337): its `div` at 0x10025423 faults here
+            // (a divide error) on every call; orb skips the step
             return;
         }
-        // 0x10025407: unsigned (t - base) % (48*len)
+        // 0x10025423: unsigned (t - base) % (48*len)
         let v = (t.wrapping_sub(base) as u32 % period) as i32;
         if self.last_pos.wrapping_sub(v) > 24 {
             if self.gate_off >= 0 {
@@ -716,6 +717,9 @@ impl SongDevice for Tb303 {
         if self.enabled != 0 {
             let at = 2 + 6 * step as usize;
             let p = self.pattern(pat);
+            // a step past the 16th (a length of 17..255) reads zeros: rest 0, so a C plays
+            // with the gate open (no accent, no slide); the original reads the bytes after the
+            // pattern (OB-27, task-337)
             let s: [u8; 6] = std::array::from_fn(|i| p.get(at + i).copied().unwrap_or(0));
             self.note_on(s);
         } else {

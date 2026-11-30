@@ -1388,7 +1388,9 @@ fn full_pattern(r: usize, n: u8) -> Vec<u8> {
     for s in 0..16 {
         let step = &mut p[2 + slen * s..][..slen];
         if r < 2 {
-            step.copy_from_slice(&[n + s as u8 % 12, 0, 1, 0, 0, 0]);
+            // a tone of the 303's keyboard, 0..=12 (the clipboard writes a higher one as its
+            // octave-up equal, task-319)
+            step.copy_from_slice(&[(n + s as u8 % 12) % 13, 0, 1, 0, 0, 0]);
         } else {
             step[1] = 1;
             step[3] = (s % 2) as u8 * if r == 2 { 1 } else { n % 4 };
