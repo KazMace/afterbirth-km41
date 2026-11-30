@@ -1317,9 +1317,11 @@ No framework, no build tool beyond `tools/build_site.py`.
   `id-token: write`. Actions are pinned by SHA. The site is one artifact: the web app (task-175)
   is built in the `build` job and copied to `web/` with `--web`.
 - **The web part** (task-175; no page links to `/web/` yet, task-321). Before the site is built
-  the `build` job: takes `SOURCE_DATE_EPOCH` and `ORB_BUILD_BRANCH` from `scripts/release-env.sh
-  TAG` (so the About box shows the tag's version, `2026.1127.1200`, as the packages do; the
-  checkout has the full history for it); installs wasm-bindgen-cli at the version
+  the `build` job: takes `SOURCE_DATE_EPOCH` and `ORB_BUILD_BRANCH` from `scripts/release-env.sh`
+  (task-333): with the argument `TAG` when HEAD is the tag's commit, so the About box shows the
+  tag's version, `2026.1127.1200`, as the packages do; without one, which gives the build time
+  (now, UTC), when HEAD is another commit (a run by hand on a main that moved past the
+  release); the log says which and how many commits past (the checkout has the full history); installs wasm-bindgen-cli at the version
   `scripts/build-web.sh` names (`rust-cache` keeps the binary between runs); asks each
   collection's current commit with `git ls-remote`; takes each collection's part from the cache
   or, on a miss, clones it (the next bullet); builds `orb`; runs `orb web-index --songs-part
@@ -1328,7 +1330,7 @@ No framework, no build tool beyond `tools/build_site.py`.
   `scripts/build-web.sh --index`; and passes `dist/web` to `tools/build_site.py --web`. A last
   step fails the run when the site is 400 MiB (409,600 KiB) or more (the Pages limit is 1 GB). The web app is
   built from the commit the run is on (the tag for a published release, `main` for a run by
-  hand) with the tag's version.
+  hand) with the tag's version only when that commit is the tag's, else the build time.
 - **The collection cache** (task-322). A run clones a collection (rb-mods 1.9 GiB, about 2
   minutes; rb-songs 150 MB) only when it has no cached part for the collection's current
   commit. A part is what `orb web-index` derives from one collection alone: `--write-songs-part

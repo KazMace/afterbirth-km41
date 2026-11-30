@@ -3,7 +3,8 @@
 # release is PUBLISHED (a tag push only makes a draft whose assets are not public yet) and by
 # hand. The download links come from the release's tag at build time, and the build HEADs every
 # one of them, so it fails instead of deploying a dead link. One Pages artifact holds the whole
-# site: the web app (task-175) is built in the same job with the tag's version and the
+# site: the web app (task-175) is built in the same job, with the tag's version when HEAD is
+# the tag's commit and with the build time (UTC, now) otherwise (task-333), and the
 # collection index of the two repositories' current commits, and goes into the folder under
 # web/ (docs/building.md "The web page"). A redeploy by hand picks up new collection commits.
 # A collection is cloned only when its commit (or the index code) changed (task-322).
@@ -66,11 +67,23 @@ jobs:
           node site/detect_test.js
           python3 -m unittest tools/build_site_test.py
       # The web app (task-175, docs/web.md sections 7 to 9). Its version is the tag's, as in
-      # release.yml (scripts/release-env.sh).
+      # release.yml (scripts/release-env.sh), only when HEAD is the tag's commit, so nothing
+      # has changed since the release (a published release's run). A run by hand on a later
+      # commit builds without an argument: the version is the build time, now in UTC
+      # (task-333). The download links and the landing page use the tag either way.
       - name: Build environment of the web app
         env:
           TAG: ${{ steps.rel.outputs.tag }}
-        run: scripts/release-env.sh "$TAG" | tee -a "$GITHUB_ENV"
+        run: |
+          head=$(git rev-parse HEAD)
+          tagc=$(git rev-parse "$TAG^{commit}")
+          if [ "$head" = "$tagc" ]; then
+            echo "version of $TAG: HEAD is the tag's commit"
+            scripts/release-env.sh "$TAG" | tee -a "$GITHUB_ENV"
+          else
+            echo "build time: HEAD is $(git rev-list --count "$tagc..$head") commits past $TAG"
+            scripts/release-env.sh | tee -a "$GITHUB_ENV"
+          fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: pages-web
