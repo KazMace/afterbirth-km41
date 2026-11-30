@@ -5,6 +5,7 @@ status: To Do
 assignee:
   - '@agent-complex'
 created_date: '2026-11-30T14:10:00Z'
+updated_date: '2026-11-30T14:14:00Z'
 labels:
   - cli
   - docs
@@ -52,4 +53,11 @@ Credit: a short line at the end crediting the cookbook's author ("Based on a coo
 - [ ] #3 Every claim kept from the cookbook is checked against the engine, docs/ or the shipped songs, with the evidence in the notes and the dropped or corrected claims listed
 - [ ] #4 Every example converts with orb from-json and renders (a test)
 - [ ] #5 The user reviewed the guide, including the credit line; cargo test --workspace, clippy and nightly fmt pass
+- [ ] #6 The cookbook's format traps are added to orb help song-json next to the fields they concern (each checked), and orb help composing holds only the craft
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-11-30, the user's split: the cookbook's traps, which are facts about what the format means (e.g. a device setting with no track event in song mode, a level of 0 at the start, the open and closed hi-hat exclusion, accent is not a sound), go into orb help song-json (docs/song_json.md), next to the fields they concern. orb help composing holds only the craft (arrangement, the vocabulary of the shipped songs, the tricks, checking by ear) and starts by pointing to orb help song-json. Criterion 2 reads accordingly: composing does not repeat song-json, and the traps live in song-json.
+<!-- SECTION:NOTES:END -->
