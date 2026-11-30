@@ -3,10 +3,11 @@ id: TASK-340
 title: >-
   Decide: song-file bytes above their range in the 808, 909, mixer, 303
   resonance and pattern lookups
-status: To Do
+status: Done
 assignee:
   - '@pingw33n'
 created_date: '2026-11-30T12:30:00Z'
+updated_date: '2026-11-30T12:41:00Z'
 labels:
   - decision
   - engine
@@ -45,5 +46,11 @@ Recommendation: B for the pattern number (it comes with task-337's model at litt
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The user picked an option, recorded with the date in the final summary
+- [x] #1 The user picked an option, recorded with the date in the final summary
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Decided by the user on 2026-11-30: the recommendation. The pattern byte 32..255 of the 303, 808 and 909 is modeled as the original reads it (option B), together with task-337's model of the reads past the patterns (zeros past the live block, task-339 A). The knob bytes (the 303 resonance, the 808 and 909 tone, decay, attack and snare tables, the mixer's level, pan, send and master, and the tom tune index if the original reads past its table) are clamped to their range at the lookup (option A), as task-071 (a) did for the delay and distortion. The user's words: "340 accept recommendation".
+<!-- SECTION:FINAL_SUMMARY:END -->
