@@ -1,10 +1,11 @@
 ---
 id: TASK-339
 title: 'Decide: what a step past the 16th reads beyond the live parameter block'
-status: To Do
+status: Done
 assignee:
   - '@pingw33n'
 created_date: '2026-11-30T12:11:00Z'
+updated_date: '2026-11-30T12:19:00Z'
 labels:
   - decision
   - engine
@@ -35,5 +36,11 @@ Recommendation: A. It matches the original wherever the bytes are known to orb, 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The user picked an option, recorded with the date in the final summary
+- [x] #1 The user picked an option, recorded with the date in the final summary
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Decided by the user on 2026-11-30: option A. task-337 models the patterns and the live parameter block exactly as the original reads them, reads zeros past the live block, and documents the zeros as a deviation [G]. The user's words: "accept 339 A".
+<!-- SECTION:FINAL_SUMMARY:END -->
