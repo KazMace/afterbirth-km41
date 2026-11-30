@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@agent-complex'
 created_date: '2026-11-27T07:48:00Z'
-updated_date: '2026-11-27T07:59:00Z'
+updated_date: '2026-11-30T08:50:00Z'
 labels:
   - cli
   - docs
@@ -41,7 +41,7 @@ The format (the supervisor's recommendation, accepted unless the user changes it
 - Lossless: everything rbs::Song holds is in the document, including the Head/Glob/Usri fields, the mixer, the effects, the track trailers and the unknown chunks (raw bytes as hex or base64 in a clearly raw section).
 - Partial documents: every field may be omitted; an omitted field takes a documented default (an empty new song), or the --merge-onto song's value. A pattern set is a document with only patterns; `--merge-onto` merges it into an existing song.
 - Errors: each refusal names the JSON path and the reason (e.g. /patterns/303-1/A3/steps/5: note "H" is not a note name), exit code 1.
-- Clipboard: Paste Pattern also accepts a pattern object taken from a to-json document. Whether Copy Pattern switches to the to-json pattern form is part of the format review.
+- One pattern format (the user's requirement, 2026-11-30): a pattern in the song document has exactly the same form as the clipboard's pattern (Edit > Copy/Paste Pattern, crates/orb-ui/src/pattern_json.rs). The clipboard format may change to follow the song format: Copy writes the new form, and Paste reads it, so a pattern copied in the app can be pasted into a song document and back. Share the code: one module (in a crate both orb-cli and orb-ui use) defines the pattern's JSON and its schema, and pattern_json.rs uses it. Whether Paste still reads the old clipboard version 1 is a question for the format review (the clipboard is short-lived; task-287 shipped in a release).
 
 Agent-facing documentation: docs/song_json.md describes what every field means musically, written so an agent can compose a song from it alone:
 - knob ranges and what they do;
@@ -52,7 +52,10 @@ Agent-facing documentation: docs/song_json.md describes what every field means m
 - the tempo and shuffle units;
 - a worked example of a short song.
 
-Format review first: before implementing, the agent writes the format proposal into the task notes (the schema outline plus a sample of a short song with one pattern per device and a few song-track events) and stops for the user's review; the supervisor relays it. Implement only after the user approves.
+Format review first: before implementing, the agent writes the format proposal into the task notes and stops for the user's review; the supervisor relays it. The proposal covers BOTH schemas (the user wants to review both, 2026-11-30):
+- the song document: the schema outline plus a sample of a short song with one pattern per device and a few song-track events;
+- the clipboard document: its full schema and one sample per device (303, 808, 909), showing that its pattern object is the song's, and what changes from the current clipboard version 1 (with a current v1 sample beside it).
+Implement only after the user approves.
 
 Not needed: separate editing commands (set step, transpose). An agent edits the JSON directly; to-json/from-json plus --merge-onto, --check and good errors are enough. `orb info` and `orb render` already give the check loop.
 
@@ -68,4 +71,5 @@ Context: crates/rbs/src/lib.rs (Song, parse, write, TRACK_NAMES), docs/RBS42.txt
 - [ ] #5 Invalid input is refused with the JSON path and the reason; from-json --check validates without writing; tested
 - [ ] #6 Paste Pattern accepts a pattern object taken from a to-json document (tested)
 - [ ] #7 docs/song_json.md documents every field's musical meaning with a worked example; a song written by hand from the doc alone converts and renders (the example is a test)
+- [ ] #8 Copy Pattern writes, and Paste Pattern reads, the clipboard document whose pattern object is the song document's pattern form (one shared module and schema); a pattern copied in the app pastes into a song document and back (tested)
 <!-- AC:END -->
