@@ -269,7 +269,7 @@ Building a song this way:
 A riser before a return. The bars before a section comes back can build: more notes bar by
 bar (a snare roll in 16ths, the hats from 8ths to 16ths), the 303's cutoff rising over them,
 the delay's feedback going up. Keep the riser's last bar under the level of the bar that
-returns, or the return sounds like a step down: measure both with levels.py (section 10).
+returns, or the return sounds like a step down: measure both with orb levels (section 10).
 Resonant accented notes and loud snares stack up there: an accented 303 note at an accent of
 100 peaks 9 dB above a plain one, a 909 snare written "X" with an accent peaks at -4.1 dBFS
 alone, and hits on one step add up (section 9), so a roll of accented "X" snares under an
@@ -351,7 +351,7 @@ by "amount" and closes again with "decay".
 
 What the PCF does not do is make a sound brighter than the channel gives it: it only takes
 away. On the held-note example of section 8 (a "Cv" at cutoff 100 and env_mod 0, which
-reads 200 Hz in levels.py's "bright" without the PCF), the PCF opened with frequency 70 to
+reads 200 Hz in orb levels' "bright" without the PCF), the PCF opened with frequency 70 to
 127 left it near 200 Hz and 4 dB quieter, and at frequency 30 it read 53 Hz. With wave 5
 hitting on every 16th at decay 60, a sweep of the frequency from 30 to 80 even made it
 duller, 520 down to 205 Hz: the hits open the filter further above a low resting point.
@@ -390,7 +390,7 @@ weak one; a wave shorter than a bar repeats across the bar lines):
 
 The distortion. It adds grit to the channels whose "dist" is on and makes a 303 cut
 through. "amount" is the drive: on an acid line, the gap between the peak and the RMS that
-levels.py shows (section 10) shrinks from 18 dB at amount 0 to 7 dB at 70 and 2.5 dB at 127
+orb levels shows (section 10) shrinks from 18 dB at amount 0 to 7 dB at 70 and 2.5 dB at 127
 (shape 0): the sound gets harsher and flatter. "shape" 0 is a hard clipper; higher shapes
 saturate sooner, so at a low amount they already flatten more (6 dB at amount 0, shape 64).
 Even at amount 0 it changes the sound, and it changes the level: measure the channel again
@@ -402,7 +402,7 @@ one machine on its channel. "amount" is how much it acts, from nothing at 0 to a
 higher "threshold" leaves a quieter result. Near 0 the threshold lifts quiet passages so far
 that the output clips: on the first song, threshold 0 with amount 70 or more sent the peaks to
 full scale. A start for the master: amount 127, threshold 32. It acts more between bars than
-within one: on the first song it brought the bars' RMS values (levels.py) from a spread of 3.6
+within one: on the first song it brought the bars' RMS values (orb levels) from a spread of 3.6
 dB to 1.8 dB, while each bar's gap between peak and RMS stayed about the same. In a song both
 effects are placed with "mixer" events at "1.1".
 
@@ -586,7 +586,7 @@ master is 100 in 10 of the 16 (70 to 106 in the others), and the channels mostly
 - Make one thing the loudest: the kick, or the bass in a song with no kick. Fit the rest
   around it, a few steps at a time. Judge a drum by its peak, since its hits are short, and a
   part that sounds all the time, such as a 303 line, by its RMS; a solo render measured with
-  levels.py (section 10) gives both. A 303 is peakier than it sounds: a held note peaks 9
+  orb levels (section 10) gives both. A 303 is peakier than it sounds: a held note peaks 9
   dB above its RMS, a line of 16th notes 14 to 17 dB and a line with rests 17 to 20 dB,
   against 21 dB for a 909 beat. So a bass whose peaks reach the kick's can sit 5 dB or more
   under the drums in RMS, which is what the ear follows.
@@ -648,64 +648,28 @@ The first renders the bars 9.1 to 12.16, the second plays from 9.1 (section 1: -
 --bar count bars from 0). Keep the render of the last version that sounded right, and play the
 two one after the other: a change you cannot hear did nothing, or too little.
 
-Measure. A program that cannot listen measures the render instead. `orb render` writes a
-.wav of 16-bit stereo samples at 44.1 kHz; this script, saved as levels.py, prints for each
-bar the peak and the RMS in dBFS (0 is full scale) and the brightness, marks a bar whose
-peak stays below -60 dBFS "silent" and a bar that reaches full scale "CLIPS", and with
-"steps" after the tempo adds the RMS of each 16th of the bar. It needs Python 3 and nothing
-else; the commands below say `python3`, which on Windows is usually `py -3` (or `python`):
+Measure. A program that cannot listen measures the render instead. `orb levels` renders the
+song as `orb render` does (the same options for mods) and prints, for each bar, the peak and
+the RMS in dBFS (0 is full scale) and the brightness, and marks a bar whose peak stays below
+-60 dBFS "silent" and a bar that reaches full scale "CLIPS":
 
-```python
-import array, math, sys, wave
+    orb levels song.rbs
 
-# levels.py SONG.wav TEMPO [steps]: per bar (4 beats), the peak and RMS in dBFS and the
-# brightness; with "steps", also the RMS of each 16th of the bar
-w = wave.open(sys.argv[1])
-assert w.getsampwidth() == 2 and w.getnchannels() == 2, "16-bit stereo only"
-pcm = array.array("h", w.readframes(w.getnframes()))
-if sys.byteorder == "big":
-    pcm.byteswap()
-rate = w.getframerate()
-frames_per_bar = rate * 240 / float(sys.argv[2])
-steps = sys.argv[3:] == ["steps"]
+It also reads a render, a .wav or a .flac of 16-bit stereo samples at 44.1 kHz, given the
+tempo: `orb levels song.wav --tempo 126`. Its options, each described in `orb levels --help`:
 
+    --steps                the RMS of each 16th of the bar, after the brightness
+    --range 8:12           the bars 9 to 12 only, as in orb render
+    --solo 303-2           one machine alone: 303-1, 303-2, 808 or 909
+    --sections 1:8,9:24    one line per range of bars instead of one per bar
+    --json                 the same numbers as JSON, for a program
 
-def db(x):
-    return 20 * math.log10(x / 32768) if x else float("-inf")
-
-
-def rms(s):
-    return math.sqrt(sum(x * x for x in s) / len(s))
-
-
-n = 0
-while len(pcm) > 2 * round(n * frames_per_bar):
-    # a bar's window starts 64 frames early: hits start up to 63 frames before their time
-    a, b = (max(0, round(k * frames_per_bar) - 64) for k in (n, n + 1))
-    s = pcm[2 * a:2 * b]
-    peak = max(max(s), -min(s))
-    # brightness: the frequency of a sine wave whose slope is as steep (left channel)
-    m = s[0::2]
-    slope = math.sqrt(sum((m[i] - m[i - 1]) ** 2 for i in range(1, len(m))) / len(m))
-    hz = rate / math.pi * math.asin(min(1, slope / 2 / rms(m))) if rms(m) else 0
-    mark = "silent" if -60 > db(peak) else "CLIPS" if peak >= 32767 else ""
-    line = f"bar {n + 1:4}  peak {db(peak):6.1f}  rms {db(rms(s)):6.1f}  bright {hz:5.0f} Hz"
-    if steps:
-        cut = [2 * round(k * (b - a) / 16) for k in range(17)]
-        line += "  steps" + "".join(f" {db(rms(s[cut[k]:cut[k + 1]])):4.0f}" for k in range(16))
-    print(line + "  " + mark if mark else line)
-    n += 1
-```
-
-    orb render song.rbs -o song.wav
-    python3 levels.py song.wav 126
-
-The bars are counted from the first bar of the render, from 1 as in the song's positions:
-with --range 8:12 the line "bar 1" is the song's bar 9. Hits and notes start up to 63 frames
-before their time (orb help song-json, section 2.3), so each bar is measured from 64 frames
-before its start: a hit on the first step of the next bar then counts in its own bar, and a
-bar before an entry still reads "silent". Measure the same range of both versions, or the
-whole loop of both: a range starts from a fresh engine (section 1). What the numbers show:
+The bars are song positions, from 1: with --range 8:12 the lines are the bars 9 to 12 (a
+render read from a file starts at bar 1). Hits and notes start up to 63 frames before their
+time (orb help song-json, section 2.3), so each bar is measured from 64 frames before its
+start: a hit on the first step of the next bar then counts in its own bar, and a bar before
+an entry still reads "silent". Measure the same range of both versions, or the whole loop of
+both: a range starts from a fresh engine (section 1). What the numbers show:
 
 - Silence shows as "silent" bars: a song with no notes, its machines off or a level at 0
   still renders a file of the right length.
@@ -713,11 +677,11 @@ whole loop of both: a range starts from a fresh engine (section 1). What the num
   the new one, and compare the two lists. (A very small change can round to the same
   numbers; then check where the value is, below.)
 - A part coming in or going out shows as a step in the RMS at its bar.
-- What a bar hides, the 16ths show (`python3 levels.py song.wav 126 steps`): the PCF's
-  rhythm, an echo landing between the notes, a first note that is louder than the rest, or a
-  change on a bar line that arrives late (orb help song-json, section 6). On the held-note
-  example of section 8 each bar reads, from its first 16th, -25 -33 -30 -36 -23 ...: the
-  filter's hits and the gaps between them.
+- What a bar hides, the 16ths show (`orb levels song.rbs --steps`): the PCF's rhythm, an echo
+  landing between the notes, a first note that is louder than the rest, or a change on a bar
+  line that arrives late (orb help song-json, section 6). On the held-note example of
+  section 8 each bar reads, from its first 16th, -25 -33 -30 -36 -23 ...: the filter's hits
+  and the gaps between them.
 - A filter that opens shows in "bright", not in the RMS. "bright" is the frequency of a sine
   wave as steep as the bar's sound: a closed filter brings it down, an open one up. On the
   first song's acid line alone, whose cutoff rises from 25 to 85 over bars 9 to 13, the RMS
@@ -726,26 +690,19 @@ whole loop of both: a range starts from a fresh engine (section 1). What the num
 - Clipping shows as "CLIPS" bars: lower the master, the loudest channel or an
   "accent_level" (section 9).
 
-Solo renders. To measure one part alone, turn the other channels off with their channel
-switches in a copy of the song. For the first song's acid line, save this as solo.json:
+Sections and solos. To judge a whole part, give the ranges of bars: `orb levels song.rbs
+--sections 1:8,9:24` prints one line for the bars 1 to 8 (both ends count) and one for the
+bars 9 to 24, each with the peak and the RMS of the whole range. To measure one part alone,
+render with the other channels off: for the first song's acid line,
 
-    orb from-json solo.json --merge-onto first.rbs -o solo.rbs
-    orb render solo.rbs -o solo.wav
-    python3 levels.py solo.wav 126
+    orb levels first.rbs --solo 303-2
 
-```json
-{
-  "$schema": "https://pingw33n.github.io/OpenRB-338/schema/song-v1.json",
-  "mixer": {"channels": {"303-1": {"enabled": false}, "808": {"enabled": false},
-                         "909": {"enabled": false}}}
-}
-```
+The solo is the song with the other channels' switches off in "mixer" (the song itself is not
+changed).
 
-The channel switches come from the "mixer" settings in song mode too, so this is all the
-copy needs; the song itself is not changed.
-
-levels.py reads .wav files only: render a .wav to measure, and a .flac (lossless and smaller)
-or an .ogg to listen to and to share. `orb render` picks the format by the extension.
+Any other audio tool measures the same render too: render a .wav, or a .flac (lossless and
+smaller) or an .ogg to listen to and to share (`orb render` picks the format by the
+extension), and read it with the tool you have.
 
 If ffmpeg is installed, it gives a summary of the whole file; nothing here needs it. The
 first prints the peak and the mean level, the second the silent stretches:

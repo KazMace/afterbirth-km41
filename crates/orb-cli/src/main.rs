@@ -12,6 +12,7 @@
 //! orb-play's own exit code otherwise (1 or 2 as above; 130 after a second Ctrl+C).
 
 mod compare;
+mod levels;
 mod modcmd;
 
 use std::path::{Path, PathBuf};
@@ -124,6 +125,68 @@ enum Cmd {
         /// ORB_MOD_DIR environment variable). With neither, the mod is "not checked".
         #[arg(long, value_name = "DIR")]
         mod_dir: Option<PathBuf>,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Measure a song or a render per bar, for checking a mix without listening. A song (.rbs) is
+    /// rendered first, as orb render does (the same options for mods); a render (.wav or .flac,
+    /// 16-bit stereo, 44.1 kHz only) is read, and needs --tempo.
+    ///
+    /// Per bar, one line: the peak and the RMS in dBFS (0 is full scale), the brightness ("bright",
+    /// the frequency of a sine wave as steep as the bar's sound: a closed filter brings it down,
+    /// an open one up; read it on a --solo render), and a mark: "silent" when the peak stays below
+    /// -60 dBFS, "CLIPS" when it reaches full scale. Each bar is measured from 64 frames before
+    /// its start, because hits start up to 63 frames before their time; the bar before an entry
+    /// still reads "silent". The RMS and the peak are over both channels, the brightness is of the
+    /// left one.
+    ///
+    /// Bars are song positions counted from 1, as in the song JSON and orb info: a song's first
+    /// bar is its loop's start (with --range 8:12, which renders as orb render does, from a fresh
+    /// engine, the lines are the bars 9 to 12); the first bar of a WAV or FLAC is 1.
+    ///
+    /// --steps adds the RMS in dBFS of each 16th of the bar: the rhythm of a filter, an echo
+    /// between the notes. --solo CHANNEL renders with the other three channels off (the same as
+    /// their switches off in "mixer"): 303-1, 303-2, 808 or 909. --sections 1:8,9:24 prints one
+    /// line per range of bars (both ends included, as printed) in place of the bars: the peak,
+    /// RMS and brightness over the whole range (not with --steps).
+    ///
+    /// --json prints one object: input, tempo_bpm and "bars" (or "sections") whose entries have
+    /// bar (or first and last), peak_db, rms_db (null for digital silence), bright_hz, mark
+    /// (null, "silent" or "CLIPS") and, with --steps, steps_db (16 values).
+    Levels {
+        /// The song (.rbs) or the render (.wav or .flac).
+        input: PathBuf,
+        /// Render the bars START:END of the song, as in render: counted from 0, END exclusive,
+        /// so 8:12 measures the bars 9 to 12. Songs only.
+        #[arg(long, value_name = "START:END")]
+        range: Option<String>,
+        /// Add the RMS of each 16th of the bar.
+        #[arg(long)]
+        steps: bool,
+        /// Render one machine alone: 303-1, 303-2, 808 or 909. Songs only.
+        #[arg(long, value_name = "CHANNEL")]
+        solo: Option<String>,
+        /// One summary line per range of bars, FIRST:LAST (both included, counted from 1),
+        /// separated by commas: 1:8,9:24.
+        #[arg(long, value_name = "A:B,...")]
+        sections: Option<String>,
+        /// The tempo in BPM, 1 to 1000, which a WAV or a FLAC needs; a song has its own and
+        /// refuses it.
+        #[arg(long, value_name = "BPM")]
+        tempo: Option<f64>,
+        /// The initial-state preset, as in render.
+        #[arg(long, default_value_t = 9088, value_name = "N")]
+        idle_blocks: u32,
+        /// As in render: the folder of .rbm mods the song's mod is looked up in.
+        #[arg(long, value_name = "DIR")]
+        mod_dir: Option<PathBuf>,
+        /// As in render: use this .rbm mod whatever mod the song names.
+        #[arg(long = "mod", value_name = "FILE")]
+        mod_file: Option<PathBuf>,
+        /// As in render: render with the built-in kit when the song's mod is not found.
+        #[arg(long)]
+        standard_kit: bool,
         /// Print JSON instead of text.
         #[arg(long)]
         json: bool,
@@ -449,6 +512,40 @@ fn main() -> ExitCode {
             json,
         )
         .map(|out| print!("{out}")),
+        Cmd::Levels {
+            input,
+            range,
+            steps,
+            solo,
+            sections,
+            tempo,
+            idle_blocks,
+            mod_dir,
+            mod_file,
+            standard_kit,
+            json,
+        } => range
+            .as_deref()
+            .map(parse_range)
+            .transpose()
+            .and_then(|range| {
+                levels::run(&levels::Args {
+                    input,
+                    range,
+                    steps,
+                    solo,
+                    sections,
+                    tempo,
+                    idle_blocks,
+                    mods: ModOpts {
+                        mod_file,
+                        mod_dir,
+                        standard_kit,
+                    },
+                    json,
+                })
+            })
+            .map(|out| print!("{out}")),
         Cmd::ToJson { input, output } => {
             orb_cli::songjson::to_json(&input).and_then(|text| match output {
                 Some(o) => orb_cli::fs::write(&o, text.as_bytes())

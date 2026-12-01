@@ -988,15 +988,13 @@ fn the_composing_examples_convert_and_render() {
         assert!(peak > 1000, "example {}: silent (peak {peak})", i + 1);
         assert!(peak < 32767, "example {}: clips", i + 1);
     }
-    // the guide's level script: one line per bar of the first example (16 bars at 126 BPM),
+    // `orb levels` on the renders: one line per bar of the first example (16 bars at 126 BPM),
     // none clipping and none silent; and every bar of a silent song marked silent
-    let levels = d.path().join("levels.py");
-    std::fs::write(&levels, composing_script()).unwrap();
     let run_with = |wav: &Path, tempo: &str, more: &[&str]| -> Vec<String> {
-        let o = python::python()
-            .arg(&levels)
+        let o = orb()
+            .arg("levels")
             .arg(wav)
-            .arg(tempo)
+            .args(["--tempo", tempo])
             .args(more)
             .output()
             .unwrap();
@@ -1074,12 +1072,20 @@ fn the_composing_examples_convert_and_render() {
         bars[0].ends_with("  silent") && !bars[1].contains("silent"),
         "{bars:?}"
     );
-    // the solo example (the last): the acid line's cutoff rises over bars 9 to 13, so
-    // "bright" rises while the RMS stays within 1 dB, as section 10 says
-    let solo = run(
-        &d.path().join(format!("x{}.wav", examples.len() - 1)),
-        "126",
-    );
+    // the acid line alone (--solo 303-2): its cutoff rises over bars 9 to 13, so "bright" rises
+    // while the RMS stays within 1 dB, as section 10 says
+    let o = orb()
+        .arg("levels")
+        .arg(&first)
+        .args(["--solo", "303-2"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let solo: Vec<String> = String::from_utf8(o.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
     let field = |l: &str, name: &str| -> f64 {
         let at = l.find(name).unwrap() + name.len();
         l[at..].split_whitespace().next().unwrap().parse().unwrap()
@@ -1090,7 +1096,7 @@ fn the_composing_examples_convert_and_render() {
         .iter()
         .position(|e| e.0.contains("Held Note"))
         .unwrap();
-    let rows = run_with(&d.path().join(format!("x{held}.wav")), "120", &["steps"]);
+    let rows = run_with(&d.path().join(format!("x{held}.wav")), "120", &["--steps"]);
     assert_eq!(rows.len(), 4, "{rows:?}");
     for r in &rows {
         let v: Vec<f64> = r
@@ -1121,10 +1127,148 @@ fn the_composing_examples_convert_and_render() {
     );
 }
 
-/// The ```python block of docs/composing.md (the level script of section 10).
-fn composing_script() -> String {
-    let doc = std::fs::read_to_string(root().join("docs/composing.md")).unwrap();
-    let start = doc.find("```python\n").expect("the script") + 10;
-    let end = start + doc[start..].find("```").unwrap();
-    doc[start..end].to_string()
+/// `orb levels` on the first example of the guide: a song and its render measure the same, a
+/// FLAC too; --range numbers bars as song positions; --solo is the other channels' switches
+/// off in a merge document (the recipe the guide used to give); --sections and --json give the
+/// same numbers; the refusals name the fix.
+#[test]
+fn orb_levels_measures_a_song_by_bar_section_and_machine() {
+    let d = tmp();
+    let p = |n: &str| d.path().join(n);
+    let ok = |c: &mut Command| -> String {
+        let o = c.output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let first = p("first.rbs");
+    std::fs::write(p("first.json"), &composing_examples()[0].0).unwrap();
+    ok(orb()
+        .args(["from-json".as_ref(), p("first.json").as_os_str()])
+        .arg("-o")
+        .arg(&first));
+    for ext in ["wav", "flac"] {
+        ok(orb()
+            .arg("render")
+            .arg(&first)
+            .arg("-o")
+            .arg(p(&format!("first.{ext}"))));
+    }
+    let song = ok(orb().arg("levels").arg(&first));
+    assert_eq!(song.lines().count(), 16);
+    for ext in ["wav", "flac"] {
+        let file = ok(orb()
+            .arg("levels")
+            .arg(p(&format!("first.{ext}")))
+            .args(["--tempo", "126"]));
+        assert_eq!(file, song, "{ext}");
+    }
+    // a range renders from a fresh engine and numbers its bars as the song's positions
+    let r = ok(orb().arg("levels").arg(&first).args(["--range", "8:10"]));
+    let bars: Vec<&str> = r.lines().map(|l| &l[..8]).collect();
+    assert_eq!(bars, ["bar    9", "bar   10"], "{r}");
+    // the steps: 16 values a bar
+    let s = ok(orb().arg("levels").arg(&first).arg("--steps"));
+    assert!(
+        s.lines()
+            .all(|l| l.split("steps").nth(1).unwrap().split_whitespace().count() >= 16)
+    );
+    // --solo equals the recipe: the other channels' switches off in a merge document
+    std::fs::write(
+        p("solo.json"),
+        r#"{"$schema": "https://pingw33n.github.io/OpenRB-338/schema/song-v1.json",
+            "mixer": {"channels": {"303-1": {"enabled": false}, "808": {"enabled": false},
+                                   "909": {"enabled": false}}}}"#,
+    )
+    .unwrap();
+    ok(orb()
+        .args([
+            "from-json".as_ref(),
+            p("solo.json").as_os_str(),
+            "--merge-onto".as_ref(),
+        ])
+        .arg(&first)
+        .arg("-o")
+        .arg(p("solo.rbs")));
+    let recipe = ok(orb().arg("levels").arg(p("solo.rbs")));
+    let solo = ok(orb().arg("levels").arg(&first).args(["--solo", "303-2"]));
+    assert_eq!(solo, recipe);
+    assert_ne!(solo, song);
+    // sections: both ends count, one line each
+    let sec = ok(orb()
+        .arg("levels")
+        .arg(&first)
+        .args(["--sections", "1:8,9:16"]));
+    let heads: Vec<&str> = sec
+        .lines()
+        .map(|l| l.split("  peak").next().unwrap())
+        .collect();
+    assert_eq!(heads, ["bars 1-8", "bars 9-16"], "{sec}");
+    // JSON: the same peak as the text, null for silence
+    let js: Value = serde_json::from_str(&ok(orb()
+        .arg("levels")
+        .arg(&first)
+        .args(["--solo", "303-2", "--json", "--steps"])))
+    .unwrap();
+    let bars = js["bars"].as_array().unwrap();
+    assert_eq!(bars.len(), 16);
+    assert_eq!(bars[0]["bar"], 1);
+    assert!(bars[0]["peak_db"].is_null() && bars[0]["mark"] == "silent");
+    assert_eq!(bars[0]["steps_db"].as_array().unwrap().len(), 16);
+    assert!(
+        (bars[8]["peak_db"].as_f64().unwrap() + 8.9).abs() < 0.05,
+        "{}",
+        bars[8]
+    );
+    assert!(bars[8]["mark"].is_null());
+    // a WAV of another rate is refused; WAVE_FORMAT_EXTENSIBLE 16-bit stereo PCM reads the same
+    let wav = std::fs::read(p("first.wav")).unwrap();
+    let mut rate48 = wav.clone();
+    rate48[24..28].copy_from_slice(&48000u32.to_le_bytes());
+    std::fs::write(p("r48.wav"), &rate48).unwrap();
+    let mut ext = wav[..12].to_vec();
+    ext.extend_from_slice(b"fmt ");
+    ext.extend_from_slice(&40u32.to_le_bytes());
+    ext.extend_from_slice(&0xFFFEu16.to_le_bytes());
+    ext.extend_from_slice(&wav[22..36]); // channels, rate, byte rate, block align, bits
+    ext.extend_from_slice(&22u16.to_le_bytes());
+    ext.extend_from_slice(&16u16.to_le_bytes());
+    ext.extend_from_slice(&3u32.to_le_bytes());
+    ext.extend_from_slice(&1u16.to_le_bytes()); // the PCM subformat
+    ext.extend_from_slice(&[0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]);
+    ext.extend_from_slice(&wav[36..]);
+    std::fs::write(p("ext.wav"), &ext).unwrap();
+    let e = ok(orb()
+        .arg("levels")
+        .arg(p("ext.wav"))
+        .args(["--tempo", "126"]));
+    assert_eq!(e, song);
+    // the refusals
+    for (args, said) in [
+        (vec!["r48.wav", "--tempo", "126"], "48000 Hz"),
+        (vec!["first.rbs", "--tempo", "126"], "a song has its own"),
+        (vec!["first.wav", "--tempo", "inf"], "1 to 1000"),
+        (vec!["first.wav", "--tempo", "1e300"], "1 to 1000"),
+        (vec!["first.wav", "--tempo", "0.5"], "1 to 1000"),
+        (
+            vec!["first.rbs", "--steps", "--sections", "1:4"],
+            "cannot be combined",
+        ),
+        (vec!["first.wav"], "--tempo"),
+        (
+            vec!["first.wav", "--tempo", "126", "--solo", "808"],
+            "give an .rbs",
+        ),
+        (vec!["first.rbs", "--solo", "808909"], "expected 303-1"),
+        (vec!["first.rbs", "--sections", "0:3"], "count from 1"),
+        (vec!["first.rbs", "--sections", "40:50"], "no such bars"),
+    ] {
+        let o = orb()
+            .current_dir(d.path())
+            .arg("levels")
+            .args(&args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(!o.status.success() && err.contains(said), "{args:?}: {err}");
+    }
 }

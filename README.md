@@ -51,6 +51,8 @@ and Windows.
   - `orb-play` (also `orb play`, which runs it from the folder of `orb`): play a song without
     the UI. `orb` itself uses no audio output, so it runs on a server or in a container;
   - `orb info`: print a song's facts (format, title, mod, tempo, loop), also as JSON;
+  - `orb levels`: measure a song or a render per bar (peak, RMS, brightness, clipping), per
+    16th, per section or one machine alone;
   - `orb to-json` and `orb from-json`: a song as readable, editable JSON and back
     (`orb help song-json`), and a guide to writing songs that sound good in it
     (`orb help composing`);
