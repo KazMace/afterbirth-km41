@@ -149,7 +149,14 @@ pub struct Mod {
     pub error: Option<String>,
 }
 
-/// The index of the two collections (`index.json`, format 1).
+/// The format version of the index this page reads.
+pub const INDEX_VERSION: u32 = 2;
+/// The index of the collections, next to the page (`scripts/build-web.sh --index`): named by its
+/// format version, so that a later format has a new name and the old name keeps serving the
+/// apps deployed before it (task-346, docs/web.md section 8.5).
+pub const INDEX_URL: &str = "index-v2.json";
+
+/// The index of the two collections (`index-v2.json`, format 2).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Index {
     pub songs: Vec<Song>,
@@ -161,14 +168,17 @@ pub struct Index {
 }
 
 impl Index {
-    /// Reads the text of `index.json`. A format or version it does not know is an error.
+    /// Reads the text of `index-v2.json`. A format or version it does not know is an error.
     pub fn parse(text: &str) -> Result<Self, String> {
         let v: Value = serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
         if v["format"] != "orb-web-index" {
             return Err("not an orb web index".into());
         }
-        if v["version"] != 2 {
-            return Err(format!("index version {} is not 2", v["version"]));
+        if v["version"] != INDEX_VERSION {
+            return Err(format!(
+                "index version {} is not {INDEX_VERSION}",
+                v["version"]
+            ));
         }
         let repo = |k: &str| -> Result<(String, Option<String>), String> {
             let r = &v[k];
@@ -742,8 +752,18 @@ mod tests {
         .into()
     }
 
+    /// The page fetches the file of its own format version (task-346).
     #[test]
-    fn parses_format_1() {
+    fn index_file_name_has_the_version() {
+        assert_eq!(INDEX_VERSION, orb_cli::webindex::VERSION);
+        assert_eq!(
+            INDEX_URL,
+            format!("index-v{}.json", orb_cli::webindex::VERSION)
+        );
+    }
+
+    #[test]
+    fn parses_format_2() {
         let i = Index::parse(&index()).unwrap();
         assert_eq!(i.songs.len(), 2);
         assert_eq!(i.mods.len(), 2);

@@ -1457,8 +1457,7 @@ impl crate::app::App {
 pub const COLLECTION_MODS: &str = crate::collection::MODS_FOLDER;
 /// The song collection's folder in memory: where File > Open from Collection... starts.
 pub const COLLECTION_SONGS: &str = crate::collection::SONGS_FOLDER;
-/// The index of the collections, next to the page (`scripts/build-web.sh --index`).
-const INDEX_URL: &str = "index.json";
+use crate::collection::INDEX_URL;
 /// The page's download cache (the Cache API), keyed by a file's SHA-256.
 const CACHE_NAME: &str = "orb-collection";
 

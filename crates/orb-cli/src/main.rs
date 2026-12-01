@@ -255,6 +255,15 @@ enum Cmd {
             required_unless_present_any = ["write_songs_part", "write_mods_part"]
         )]
         output: Option<PathBuf>,
+        /// Also write the index in format 1 (the layout of before task-338: version 1, no mode,
+        /// loop_on, loop_start_bar and loop_bars columns) to FILE, for the web apps deployed
+        /// earlier (task-346).
+        #[arg(
+            long,
+            value_name = "FILE",
+            conflicts_with_all = ["write_songs_part", "write_mods_part"]
+        )]
+        output_v1: Option<PathBuf>,
     },
     /// Work with .rbm mods: recrypt, unpack, pack and pack-standard.
     #[command(name = "mod", subcommand)]
@@ -501,6 +510,7 @@ fn main() -> ExitCode {
             write_songs_part,
             write_mods_part,
             output,
+            output_v1,
         } => web_index(
             songs,
             mods,
@@ -508,7 +518,7 @@ fn main() -> ExitCode {
             mods_part,
             (write_songs_part, write_mods_part),
             (songs_commit, mods_commit),
-            output,
+            (output, output_v1),
         ),
         Cmd::Mod(ModCmd::Recrypt {
             inputs,
@@ -820,7 +830,7 @@ fn web_index(
     mods_part: Option<PathBuf>,
     write: (Option<PathBuf>, Option<PathBuf>),
     commits: (Option<String>, Option<String>),
-    output: Option<PathBuf>,
+    output: (Option<PathBuf>, Option<PathBuf>),
 ) -> Result<(), Fail> {
     use orb_cli::webindex::{self, Source};
     let put = |path: &PathBuf, text: String| {
@@ -849,6 +859,8 @@ fn web_index(
         songs_commit: commits.0.as_deref(),
         mods_commit: commits.1.as_deref(),
     })?;
-    let output = output.expect("clap requires --output");
-    put(&output, out)
+    if let Some(v1) = &output.1 {
+        put(v1, webindex::format_1(&out)?)?;
+    }
+    put(&output.0.expect("clap requires --output"), out)
 }

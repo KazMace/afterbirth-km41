@@ -636,9 +636,9 @@ The page cannot list a GitHub repository (60 unauthenticated API requests an hou
 mods to find one by its INFO name (326 mods, about 1 GB). The deploy runs, once per release,
 
     orb web-index --songs rb-songs/songs --mods rb-mods/mods \
-        --songs-commit SHA --mods-commit SHA -o index.json
+        --songs-commit SHA --mods-commit SHA -o index-v2.json --output-v1 index.json
 
-and the page fetches `index.json`, then only the song and the mod it needs, from `raw_base` +
+and the page fetches `index-v2.json` (8.5), then only the song and the mod it needs, from `raw_base` +
 `path` (raw.githubusercontent.com sends `Access-Control-Allow-Origin: *`; a path is the file's
 name as git stores it, so the page percent-encodes it). The subcommand is a developer tool,
 hidden from `orb --help` (task-137). The Pages workflow does not run it in one piece: it caches
@@ -749,6 +749,24 @@ older than the other, and on the real collections (rb-songs `a5985e2`, rb-mods `
 bytes). The part files carry the format version, so a part of another version is refused; the
 cache key of the workflow holds a hash of the code that makes them (docs/building.md).
 
+### 8.5 File names and format 1 (task-346)
+
+The file is named by its format version: the page of format 2 fetches `index-v2.json`
+(`collection::INDEX_URL`, with a unit test that ties it to `webindex::VERSION`), and a later
+format bump changes the name (`index-v3.json`), so a web app still running or cached in a
+browser (GitHub Pages serves old files from cache for a while, and an open tab keeps the old
+app) never meets a format it refuses. The page asks for it with the request cache mode
+`no-cache`, so a deploy's new index is seen.
+
+`index.json`, the name the apps deployed before 2026-11-30 fetch, is **kept in format 1** (the
+layout of before task-338: `"version": 1` and the song rows without `mode`, `loop_on`,
+`loop_start_bar` and `loop_bars`; checked byte for byte against the old orb's output on the same
+parts). `orb web-index ... --output-v1 FILE` writes it beside the main output (`webindex::format_1`
+derives it from the format 2 text, dropping the four columns by name), `scripts/build-web.sh
+--index-v1 FILE` publishes it as `index.json`, and the Pages workflow passes both. It is a stale
+copy for old apps only, to be removed by a later task (the first deploy after the user decides
+it has been long enough; one release cycle is suggested): the new page never reads it.
+
 ## 9. The collections on the page (task-174)
 
 The page offers the songs of rb-songs and the mods of rb-mods (the user's design of
@@ -759,9 +777,9 @@ What the user sees is in `docs/ui_spec.md` section 26. Code: `crates/orb-ui/src/
 (the index, the checks and the cache record; it builds on every target and its tests run
 natively) and the section "the collections" of `crates/orb-ui/src/web.rs`.
 
-- **The index.** At the start the page fetches `index.json` next to it (a relative URL, with the
+- **The index.** At the start the page fetches `index-v2.json` next to it (a relative URL, with the
   request's cache mode `no-cache`, so a deploy's new index is seen; `scripts/build-web.sh --index
-  FILE` puts it there) and reads it with `collection::Index::parse` (format 1, the columns looked
+  FILE` puts it there, 8.5) and reads it with `collection::Index::parse` (format 2, the columns looked
   up by name). Every song and mod with a hash becomes a **lazy file** of the memory file system
   (`orb_cli::fs::insert_lazy`, section 7, "The mods folder is read lazily"): `/rb-songs/<path>`
   and `/rb-mods/<path>`, with the size, and for a mod an INFO holding its index name. So the

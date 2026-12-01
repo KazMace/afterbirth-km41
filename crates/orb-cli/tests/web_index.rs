@@ -406,3 +406,76 @@ fn parts_combine_to_the_full_index() {
     .unwrap_err();
     assert!(err.contains("orb-web-index-songs-part"), "{err}");
 }
+
+/// task-346: `--output-v1` also writes the format 1 index (the layout before task-338): version
+/// 1, the song rows without `mode`, `loop_on`, `loop_start_bar` and `loop_bars`, all else as in
+/// the format 2 file.
+#[test]
+fn format_1_beside_format_2() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    fixture(d);
+    let (v2, v1) = (d.join("v2.json"), d.join("v1.json"));
+    let o = Command::new(env!("CARGO_BIN_EXE_orb"))
+        .arg("web-index")
+        .arg("--songs")
+        .arg(d.join("songs"))
+        .arg("--mods")
+        .arg(d.join("mods"))
+        .args(["--songs-commit", SONGS_COMMIT, "--mods-commit", MODS_COMMIT])
+        .arg("-o")
+        .arg(&v2)
+        .arg("--output-v1")
+        .arg(&v1)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let text1 = std::fs::read_to_string(&v1).unwrap();
+    assert!(text1.ends_with('\n'));
+    let (a, b): (Value, Value) = (
+        serde_json::from_slice(&std::fs::read(&v2).unwrap()).unwrap(),
+        serde_json::from_str(&text1).unwrap(),
+    );
+    assert_eq!(
+        (&a["version"], &b["version"]),
+        (&Value::from(2), &Value::from(1))
+    );
+    let old = [
+        "dir",
+        "file",
+        "size",
+        "sha256",
+        "error",
+        "format",
+        "version",
+        "title",
+        "mod_name",
+        "tempo_bpm",
+        "last_event_bar",
+        "mod_variants",
+    ];
+    assert_eq!(b["song_columns"], serde_json::json!(old));
+    let (c2, rows2) = (
+        a["song_columns"].as_array().unwrap(),
+        a["songs"].as_array().unwrap(),
+    );
+    let rows1 = b["songs"].as_array().unwrap();
+    assert!(!rows1.is_empty() && rows1.len() == rows2.len());
+    for (r1, r2) in rows1.iter().zip(rows2) {
+        let want: Vec<&Value> = c2
+            .iter()
+            .zip(r2.as_array().unwrap())
+            .filter(|(c, _)| old.contains(&c.as_str().unwrap()))
+            .map(|(_, x)| x)
+            .collect();
+        assert_eq!(r1.as_array().unwrap().iter().collect::<Vec<_>>(), want);
+    }
+    // everything else is the same
+    let strip = |mut v: Value| {
+        for k in ["version", "song_columns", "songs"] {
+            v[k] = Value::Null;
+        }
+        v
+    };
+    assert_eq!(strip(a), strip(b));
+}

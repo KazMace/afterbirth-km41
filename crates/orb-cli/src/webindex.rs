@@ -24,6 +24,9 @@ use crate::{Fail, fail};
 /// The format version of the index (`"version"`).
 pub const VERSION: u32 = 2;
 
+/// The columns format 2 added to a song row (task-338); [`format_1`] drops them.
+const V2_COLUMNS: [&str; 4] = ["mode", "loop_on", "loop_start_bar", "loop_bars"];
+
 /// The columns of a row of `songs`.
 pub const SONG_COLUMNS: [&str; 16] = [
     "dir",
@@ -373,4 +376,97 @@ pub fn build(o: &Options) -> Result<String, Fail> {
         Source::Part(p) => SongsPart::read(p)?,
     };
     Ok(combine(songs, mods, o.songs_commit, o.mods_commit))
+}
+
+/// The index `index` (format 2, as [`build`] writes it) in format 1, the layout of before
+/// task-338: version 1 and the song rows without the columns of [`V2_COLUMNS`]. The Pages build
+/// keeps publishing it as `index.json` for the web apps deployed before format 2 (task-346,
+/// docs/web.md section 8.5).
+pub fn format_1(index: &str) -> Result<String, Fail> {
+    let bad = |m: &str| fail(1, format!("not an index of format {VERSION}: {m}"));
+    let mut v: Value = serde_json::from_str(index).map_err(|e| bad(&e.to_string()))?;
+    if v["format"] != "orb-web-index" || v["version"] != VERSION {
+        return Err(bad("format or version"));
+    }
+    let cols: Vec<String> = serde_json::from_value(v["song_columns"].take())
+        .map_err(|e| bad(&format!("song_columns: {e}")))?;
+    let keep: Vec<bool> = cols
+        .iter()
+        .map(|c| !V2_COLUMNS.contains(&c.as_str()))
+        .collect();
+    let pick = |(i, row): (usize, &Value)| -> Result<Vec<Value>, Fail> {
+        let row = row
+            .as_array()
+            .ok_or_else(|| bad(&format!("songs[{i}] is not an array")))?;
+        if row.len() != keep.len() {
+            return Err(bad(&format!(
+                "songs[{i}] has {} values for {} columns",
+                row.len(),
+                keep.len()
+            )));
+        }
+        Ok(row
+            .iter()
+            .zip(&keep)
+            .filter(|(_, k)| **k)
+            .map(|(x, _)| x.clone())
+            .collect())
+    };
+    let rows = v["songs"]
+        .as_array()
+        .ok_or_else(|| bad("no songs"))?
+        .iter()
+        .enumerate()
+        .map(pick)
+        .collect::<Result<Vec<_>, _>>()?;
+    v["song_columns"] = cols
+        .into_iter()
+        .zip(&keep)
+        .filter(|(_, k)| **k)
+        .map(|(c, _)| c)
+        .collect();
+    v["songs"] = rows.into();
+    v["version"] = 1.into();
+    let mut out = serde_json::to_string(&v).expect("a JSON value serializes");
+    out.push('\n');
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_1;
+
+    fn index(songs: &str) -> String {
+        format!(
+            concat!(
+                r#"{{"format":"orb-web-index","version":2,"#,
+                r#""song_columns":["dir","mode","loop_on","loop_start_bar","loop_bars"],"#,
+                r#""songs":{}}}"#
+            ),
+            songs
+        )
+    }
+
+    #[test]
+    fn format_1_drops_the_new_columns() {
+        let out = format_1(&index("[[0,\"song\",1,0,8]]")).unwrap();
+        assert!(
+            out.contains(r#""version":1"#) && out.contains(r#""songs":[[0]]"#),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn format_1_refuses_a_malformed_index() {
+        for songs in [
+            "[[0,\"song\",1,0]]",
+            "[5]",
+            "[[0,\"song\",1,0,8,9]]",
+            "null",
+        ] {
+            assert!(format_1(&index(songs)).is_err(), "{songs}");
+        }
+        assert!(format_1(&index("[]").replace("\"version\":2", "\"version\":1")).is_err());
+        assert!(format_1("{").is_err());
+    }
 }
