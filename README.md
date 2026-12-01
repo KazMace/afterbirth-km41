@@ -52,7 +52,8 @@ and Windows.
     the UI. `orb` itself uses no audio output, so it runs on a server or in a container;
   - `orb info`: print a song's facts (format, title, mod, tempo, loop), also as JSON;
   - `orb to-json` and `orb from-json`: a song as readable, editable JSON and back
-    (`orb help song-json`);
+    (`orb help song-json`), and a guide to writing songs that sound good in it
+    (`orb help composing`);
   - `orb mod`: recrypt mods, and unpack a mod to a folder or pack one from it.
 - **Packages** for macOS (Apple silicon and Intel), Windows (x64 and ARM64) and Linux (x86_64 and
   ARM64).

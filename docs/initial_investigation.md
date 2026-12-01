@@ -224,6 +224,25 @@ every block:   if (blk & 15) == 0: mixer_update()    // 0x10012C14; blk starts a
 **Parameter-change latency [C]:**
 - Mixer, dist, comp and delay targets are recomputed only every 16 blocks (1024 samples), then smoothed.
 - PCF, 303 and drum parameters are read per block or per trigger.
+- [C] task-344, what a song-track event on a bar line misses. The mixer update runs at the top
+  of the block (`test eax, 0Fh` on the block counter `[edi+188h]` at 0x10013453, then
+  `call sub_10012C14`; `call sub_1001EF20` follows at 0x1001346A), before `sequencer_tick`
+  applies the block's events, so an event reaches the mixer's targets 1 to 16 blocks later;
+  the channel gains then move by `0.93/0.07` per block (0x100136B7, `dbl_10151F48` = 0.93,
+  `dbl_10151F50` = 0.07) and the send is taken as it is. Rendered at 120 BPM
+  (a 303 line, the new value against a render that had it from the start, within 3%): a level
+  112 to 97 or a pan 64 to 0 at "2.1" differs until 74 to 76 ms after the bar line, at "1.16+"
+  until 28 to 29 ms after it, at "1.16" not at all; a channel's dist switched on at "2.1", or
+  the compressor's amount on a channel, 6 ms; a 303 cutoff 20 to 100 (the cutoff smoother)
+  145 ms, 38 ms from "1.16". A 303's accent and decay are read at its note-on (0x10023CD4)
+  and act at once.
+- [C] task-344, a PCF wave change on a bar line can lose a hit: the block triggers only when
+  the step index `quotient % len` (`idiv ecx` at 0x10016811) differs from the stored one
+  `[esi+74h]` (`cmp edx, ebp` / `jnz` at 0x10016828; the trigger path at 0x10016845 stores the
+  index and reads the wave's step from `byte_100333F0[wave*32 + index]`), and a wave change
+  changes `len`, so the new wave's first step is skipped when its index equals the old wave's
+  last (rendered: wave 3, length 3, to wave 0 at "2.1" plays no hit on 2.1; written at
+  "1.16+" it does).
 
 ### Numerics rules (apply everywhere)
 

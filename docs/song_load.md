@@ -1363,7 +1363,9 @@ the load once, for `orb info` and a window without a player.
 ## 15. The song as JSON: `orb to-json` / `orb from-json` (task-319)
 
 The user-facing guide is `docs/song_json.md`. `orb help song-json` prints it: the binary embeds it
-with `include_str!`, and the guide names no repository path. The developer side follows.
+with `include_str!`, and the guide names no repository path. Its companion `docs/composing.md`
+(`orb help composing`, task-344) is the craft of writing a song in the format; its examples are
+tested (`crates/orb-cli/tests/songjson.rs`). The developer side follows.
 
 **Code.**
 - `crates/rbs/src/json.rs` writes and reads both documents and their shared pattern object:

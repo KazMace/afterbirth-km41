@@ -30,7 +30,12 @@ use orb_engine::song::{MAX_TICK, TICKS_PER_BAR};
     // Without it clap takes the usage name from argv[0], so Windows says "orb.exe".
     bin_name = "orb",
     about = "ReBirth RB-338 engine reimplementation",
-    // `orb help` is ours: it also prints the guides (`orb help song-json`)
+    after_help = concat!(
+        "The guides:\n",
+        "  orb help song-json   The JSON format of songs (orb to-json, orb from-json)\n",
+        "  orb help composing   How to write a song that sounds good, and check it",
+    ),
+    // `orb help` is ours: it also prints the guides (`orb help song-json`, `orb help composing`)
     disable_help_subcommand = true
 )]
 struct Cli {
@@ -257,14 +262,18 @@ enum Cmd {
     /// Print this message or the help of the given subcommand(s)
     Help {
         /// A command (`orb help render`, `orb help mod pack`) or a guide: song-json, the JSON
-        /// format of `orb to-json` and `orb from-json`.
+        /// format of `orb to-json` and `orb from-json`; composing, how to write a song that
+        /// sounds good and check it.
         #[arg(value_name = "COMMAND")]
         topic: Vec<String>,
     },
 }
 
 /// The guides `orb help GUIDE` prints.
-const GUIDES: [(&str, &str); 1] = [("song-json", include_str!("../../../docs/song_json.md"))];
+const GUIDES: [(&str, &str); 2] = [
+    ("song-json", include_str!("../../../docs/song_json.md")),
+    ("composing", include_str!("../../../docs/composing.md")),
+];
 
 /// `orb help [TOPIC]`: a guide, or what `orb [COMMAND...] --help` prints.
 fn help(topic: &[String]) -> Result<(), Fail> {
