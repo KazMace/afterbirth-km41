@@ -20,7 +20,8 @@ use std::sync::Arc;
 
 use crate::drums::{DrumOutput, Dual, Filter, Pitched, Simple, VoiceMut, render_split};
 use crate::frame::{
-    Block, BlockContext, ChannelDevice, Gate, GateClock, SongDevice, Sounding, Split, gate_arm,
+    Block, BlockContext, ChannelDevice, Gate, GateClock, SongDevice, Sounding, Split, ZeroLength,
+    gate_arm,
 };
 use crate::process::ProcessState;
 use crate::samples::{Retired, Sample, SampleSet};
@@ -423,6 +424,18 @@ impl Tr808 {
         &self.patterns[at..at + PATTERN_LEN]
     }
 
+    /// The byte at `off` from the patterns' start (`+0x50`) as the step function reads it,
+    /// with no bound (OB-27, task-337): the 32 patterns, then the live block (`+0x1890`, laid
+    /// out as [`Self::live`]), then 0. Past the live block the original reads the panel's
+    /// changed flags (`+0x18B0`) and the object's run-time state, which orb does not hold
+    /// (task-339, option A: a deviation [G]).
+    fn object_byte(&self, off: usize) -> u8 {
+        match off.checked_sub(self.patterns.len()) {
+            None => self.patterns[off],
+            Some(i) => self.live.get(i).copied().unwrap_or(0),
+        }
+    }
+
     /// The sample in slot `n`.
     fn sample(&self, n: usize) -> Option<Arc<Sample>> {
         Some(self.samples.shared(999 + n as u16))
@@ -600,23 +613,21 @@ impl SongDevice for Tr808 {
     }
 
     /// Slot 1, 0x10027690.
-    fn step(&mut self, tick: i32, shuffled: i32, _tempo: i32) {
+    fn step(&mut self, tick: i32, shuffled: i32, _tempo: i32) -> Result<(), ZeroLength> {
         if self.pattern_gate.closed() {
             // not in the original (task-218): a closed gate does not step
-            return;
+            return Ok(());
         }
         let pat = self.cur_pattern;
-        let (shuffle, len) = {
-            let p = self.pattern(pat);
-            (p[0], p[1])
-        };
+        // the header of a pattern 0..255 (the byte at `cur_pattern`, unbounded)
+        let head = pat as usize * PATTERN_LEN;
+        let (shuffle, len) = (self.object_byte(head), self.object_byte(head + 1));
         let t = if shuffle != 0 { shuffled } else { tick };
         let base = if self.song_mode { self.pat_start } else { 0 };
         let period = 48 * len as u32;
         if period == 0 {
-            // not as the original (OB-27, task-337): its `div` at 0x10027713 faults here
-            // (a divide error) on every call; orb skips the step
-            return;
+            // 0x10027713: `div` by zero, a divide error before anything is stored (OB-27)
+            return Err(ZeroLength { pattern: pat });
         }
         // 0x10027713: unsigned (t - base) % (48*len); the step is the signed quotient by 48
         let v = (t.wrapping_sub(base) as u32 % period) as i32;
@@ -626,7 +637,7 @@ impl SongDevice for Tr808 {
         }
         self.last_pos = v;
         if step == self.live[LAST_STEP] as i32 && !self.wrapped {
-            return;
+            return Ok(());
         }
         // 0x10027772
         self.live[LAST_STEP] = step as u8;
@@ -645,15 +656,12 @@ impl SongDevice for Tr808 {
             self.enabled = self.live[ENABLED];
         }
         if self.enabled == 0 {
-            return;
+            return Ok(());
         }
-        let at = 2 + 12 * step as usize;
-        let row: [u8; 12] = {
-            let p = self.pattern(pat);
-            // a step past the 16th (a length of 17..255) reads zeros, no hit; the original
-            // reads the bytes after the pattern (OB-27, task-337)
-            std::array::from_fn(|i| p.get(at + i).copied().unwrap_or(0))
-        };
+        // 0x1002780F: pattern + 2 + 12*step, unbounded: a step past the 16th (a length of 17..255)
+        // reads the bytes after the pattern (OB-27)
+        let at = pat as usize * PATTERN_LEN + 2 + 12 * step as usize;
+        let row: [u8; 12] = std::array::from_fn(|i| self.object_byte(at + i));
         // 0x10027821: f32(AC * accent level * 0.03125f + 1.0)
         self.set_accent(row[AC]);
         for (i, &v) in row.iter().enumerate().skip(1) {
@@ -661,6 +669,7 @@ impl SongDevice for Tr808 {
                 self.trigger(i);
             }
         }
+        Ok(())
     }
 
     /// Slot 2, 0x10028030: the argument is not read; the bar of the song's position, the
@@ -813,7 +822,9 @@ impl ChannelDevice for Tr808 {
                 Ok(()) => {
                     self.wrapped = true;
                     if c.playing {
-                        self.step(c.now, c.shuffled, c.tempo);
+                        // a length of 0 changes nothing (the original's step faults before any
+                        // store; the gate is not in the original)
+                        let _ = self.step(c.now, c.shuffled, c.tempo);
                     }
                 }
                 Err(v) => {

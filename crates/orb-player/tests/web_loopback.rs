@@ -199,7 +199,7 @@ fn every_corpus_song_loads_the_same_from_its_image() {
             n += 1;
         }
     }
-    assert_eq!(n, 164);
+    assert_eq!(n, 176);
 }
 
 /// A loaded song waits behind a playing one, and Play switches to it, as natively.

@@ -96,16 +96,44 @@ pub struct BlockContext<'a> {
 }
 
 /// A block aborted by a CPU exception in the original: the PCF's division by a zero pattern
-/// length (0x10016811). `SafeSoundCallback` (0x1001AE40) runs the render inside a C++
-/// `try` with a `catch (...)` (FuncInfo 0x10152AD8, handler 0x1001B055), which catches the
-/// divide error (the all-zero references of `pcf_*_wave127` show it); it resumes at 0x1001B03D,
-/// past both the render and the zero fill of the buffer, so the call returns with the int16
-/// buffer as the caller left it and with the song's state as far as the block got.
+/// length (0x10016811), or a 303's, the 808's or the 909's (their step functions' `div`, OB-27).
+/// `SafeSoundCallback` (0x1001AE40) runs the render inside a C++ `try` with a `catch (...)`
+/// (FuncInfo 0x10152AD8, handler 0x1001B055), which catches the divide error (the all-zero
+/// references of `pcf_*_wave127` show it); it resumes at 0x1001B03D, past both the render and the
+/// zero fill of the buffer, so the call returns with the int16 buffer as the caller left it and
+/// with the song's state as far as the block got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
     /// The PCF's step `q % len` (`idiv` at 0x10016811) with a pattern length of 0: the 17
     /// waves 55, 111 and 113..127 read one past the 55 patterns ([`crate::pcf::pattern`]).
     PcfZeroLength { wave: u8 },
+    /// A 303's, the 808's or the 909's step function with a current pattern of length 0: the
+    /// unsigned `(t - base) mod (48*len)` by `div` (303 0x10025423, 808 0x10027713, 909
+    /// 0x1002AB49) divides by zero before anything is stored, so the device never leaves the
+    /// pattern; the clock's step loop (0x1001F464) is left before the last tick is stored
+    /// (0x1001F479), so every later block faults there again ([`SongDevice::step`]).
+    PatternZeroLength { device: song::Device, pattern: u8 },
+}
+
+impl Fault {
+    /// The address of the faulting division.
+    pub fn address(&self) -> u32 {
+        match self {
+            Fault::PcfZeroLength { .. } => 0x1001_6811,
+            Fault::PatternZeroLength { device, .. } => match device {
+                song::Device::Tr808 => 0x1002_7713,
+                song::Device::Tr909 => 0x1002_AB49,
+                _ => 0x1002_5423,
+            },
+        }
+    }
+}
+
+/// A step function's division by a pattern length of 0 ([`Fault::PatternZeroLength`]): the
+/// device's current pattern, 0..255.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ZeroLength {
+    pub pattern: u8,
 }
 
 impl std::fmt::Display for Fault {
@@ -115,7 +143,30 @@ impl std::fmt::Display for Fault {
                 f,
                 "the PCF's wave {wave} has pattern length 0 and divides by zero (0x10016811)"
             ),
+            Fault::PatternZeroLength { device, pattern } => {
+                let name = match device {
+                    song::Device::Tb303_1 => "303 1",
+                    song::Device::Tb303_2 => "303 2",
+                    song::Device::Tr808 => "808",
+                    _ => "909",
+                };
+                write!(
+                    f,
+                    "the {name}'s pattern {} has length 0 and divides by zero (0x{:08X})",
+                    pattern_name(*pattern),
+                    self.address()
+                )
+            }
         }
+    }
+}
+
+/// A pattern's panel name, `A1`..`D8` for 0..31; past them its number.
+fn pattern_name(p: u8) -> String {
+    if p < 32 {
+        format!("{}{}", (b'A' + p / 8) as char, p % 8 + 1)
+    } else {
+        format!("{p}")
     }
 }
 
@@ -188,8 +239,12 @@ pub trait SongDevice: Send {
     /// Slot 1: the clock reached a new tick (0x1001F464): `tick` is `trunc(pos)`, `shuffled` its
     /// shuffled tick ([`crate::seq::shuffled`]), `tempo` the song's BPM*1000. Called in every
     /// block whose tick passed the last one, playing, in either mode; the 303's step function
-    /// uses `shuffled` when the pattern's shuffle flag is set (0x100253D0).
-    fn step(&mut self, _tick: i32, _shuffled: i32, _tempo: i32) {}
+    /// uses `shuffled` when the pattern's shuffle flag is set (0x100253D0). A current pattern
+    /// of length 0 is the original's divide error ([`Fault::PatternZeroLength`]): `Err`, with
+    /// nothing changed.
+    fn step(&mut self, _tick: i32, _shuffled: i32, _tempo: i32) -> Result<(), ZeroLength> {
+        Ok(())
+    }
     /// Slot 2: the position moved to `tick` (locate, the loop wrap, pattern mode). `now` is
     /// `trunc(pos)` of the song's position at the call (`sub_1001F870`), which the 303's slot 2
     /// reads instead of its argument (0x100255E9); it differs from `tick` at the loop wrap and
@@ -553,6 +608,38 @@ impl Devices {
         f(&mut *self.dist);
         f(&mut *self.pcf);
         f(&mut *self.comp);
+    }
+
+    /// Slot 1 on every device in [`Devices::for_each`]'s order (the clock's step loop
+    /// 0x1001F433..0x1001F473): a step that divides by zero ends the loop there, as the
+    /// original's exception does, so the devices after it do not step.
+    pub fn step_all(&mut self, tick: i32, shuffled: i32, tempo: i32) -> Result<(), Fault> {
+        let zero = |device: song::Device| {
+            move |z: ZeroLength| Fault::PatternZeroLength {
+                device,
+                pattern: z.pattern,
+            }
+        };
+        self.mixer
+            .step(tick, shuffled, tempo)
+            .map_err(zero(song::Device::Mixer))?;
+        for (c, d) in self.channels.iter_mut().enumerate() {
+            let id = song::Device::from_id(1 + c as u8).expect("a channel's device");
+            d.step(tick, shuffled, tempo).map_err(zero(id))?;
+        }
+        self.delay
+            .step(tick, shuffled, tempo)
+            .map_err(zero(song::Device::Delay))?;
+        self.dist
+            .step(tick, shuffled, tempo)
+            .map_err(zero(song::Device::Distortion))?;
+        self.pcf
+            .step(tick, shuffled, tempo)
+            .map_err(zero(song::Device::Pcf))?;
+        self.comp
+            .step(tick, shuffled, tempo)
+            .map_err(zero(song::Device::Compressor))?;
+        Ok(())
     }
 
     /// Slot 4 on every device.
@@ -1236,7 +1323,7 @@ impl Frame {
             self.stack_word = Some(self.devices.mixer.live.comp_id as i32);
         }
         self.state.counter = self.state.counter.wrapping_add(1);
-        if self.seq.tick(&mut self.devices) {
+        if self.seq.tick(&mut self.devices)? {
             // 0x1001F3B3: the tempo (globals +4) the step loop passes, into its local there
             self.stack_word = Some(self.seq.globals.tempo as i32);
         }

@@ -38,7 +38,7 @@ mod merge_tests;
 #[cfg(test)]
 mod tests;
 
-use crate::frame::Devices;
+use crate::frame::{Devices, Fault};
 use crate::song::{self, Device, Globals};
 
 /// `0x186A0` at 0x1001431B: the nodes of the DLL's event pool.
@@ -933,9 +933,13 @@ impl Sequencer {
     /// which is this song's whenever it renders. Returns whether it reached the step loop,
     /// whose tempo argument it stores in a local at 0x1001F3B3 (`esp+0x34`, the address of
     /// [`crate::frame::Frame::stack_word`]).
-    pub fn tick(&mut self, devices: &mut Devices) -> bool {
+    ///
+    /// A step that divides by zero ([`crate::frame::Fault::PatternZeroLength`]) is `Err`: the
+    /// original's exception leaves the clock before the last tick is stored (0x1001F479), with
+    /// the position and the track events already advanced, so the next block steps again.
+    pub fn tick(&mut self, devices: &mut Devices) -> Result<bool, Fault> {
         if !self.playing() {
-            return false;
+            return Ok(false);
         }
         let tempo = self.globals.tempo as i32;
         // 0x1001EF51: fild tempo; fmul; fld pos; fadd st, st(1)
@@ -961,7 +965,7 @@ impl Sequencer {
                         self.loop_ends = self.loop_ends.wrapping_add(1);
                         self.halt(devices);
                         self.locate(self.globals.loop_start as i32, devices);
-                        return false;
+                        return Ok(false);
                     }
                     let ls = self.globals.loop_start as i32;
                     // 0x1001F135: fld pos; fild (start - end); faddp
@@ -975,17 +979,18 @@ impl Sequencer {
                 // 0x1001F35F: pos > 767231
                 if self.pos > SONG_END {
                     self.song_end(devices);
-                    return false;
+                    return Ok(false);
                 }
             }
             let sp = shuffled(t, self.globals.shuffle);
             let tempo = self.globals.tempo as i32;
-            devices.for_each(|d| d.step(t, sp, tempo));
+            devices.step_all(t, sp, tempo)?;
+            // 0x1001F479
             self.last_tick = t;
-            return true;
+            return Ok(true);
         }
         self.last_tick = t;
-        false
+        Ok(false)
     }
 
     /// 0x1001F484: record off (`sub_10021194(0)`, with its merge and chase), the host is told

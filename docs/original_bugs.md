@@ -254,12 +254,17 @@ status is a judgment call.
 - **Where.** `sub_427988`: `new(0x2000)` result stored at 0x427C2F; `sub_4280D5`: callback at
   0x4281C3, then a virtual call (vtable slot 3 of `[ebp+8]`, the writer [G]: the object is not
   identified) at 0x4281F2; a chunk is at most 0x800 frames (`cmp ..., 800h` at 0x428186).
-- **Trigger.** Any render call that returns without writing: today only OB-6.
+- **Trigger.** Any render call that returns without writing: OB-6 and OB-27 (a step
+  function's pattern of length 0).
 - **Effect.** A fault after the first chunk repeats the last good chunk; a fault from the start
   writes the initial buffer (zeros, observed).
-- **Corpus.** `pcf_lp_wave127`, `pcf_bp_wave127` (a fault from the start: zeros).
+- **Corpus.** `pcf_lp_wave127`, `pcf_bp_wave127`, `patlen0_808_off` (a fault from the start:
+  zeros); `patlen0_303`, `patlen0_909` (a fault at bar 2: the last good chunk repeats; rbhost
+  reuses one buffer as the exe does, task-337).
 - **orb.** The export shares one zeroed buffer (`frame/export.rs`), as rbhost does. [G] for a heap
-  buffer that is not zero.
+  buffer that is not zero. The real-time player (`orb-player`) does not repeat: it outputs
+  silence for a faulting call, so after a fault in the middle of the loop (`patlen0_303`,
+  `patlen0_909`) its output differs from the export's (a deviation of the player only).
 - **Home.** `docs/initial_investigation.md` section 8.2, `docs/export_state.md` section 13.
 
 ### OB-9: distortion amount and shape above 127 index past their tables [C: no check; G: reachable from a file]
@@ -391,32 +396,41 @@ status is a judgment call.
   reads it before the next chase.
 - **Home.** `docs/initial_investigation.md` section 5.3.
 
-### OB-27: the 303, 808 and 909 step functions bound neither the pattern length nor the step [C: the code; G: the effect]
+### OB-27: the 303, 808 and 909 step functions bound neither the pattern length nor the step [C]
 
 - **What.** The step position is the unsigned `(t - base) mod (48*len)` and the step that over
   48, with no check of the length (0..255 from the file) or of the step against the 16 steps a
   pattern holds. A length of 0 divides by zero; a length above 16 reads its steps past the
   pattern.
 - **Where.** The `div`: 303 0x10025423 (`sub_100253A0`), 808 0x10027713 (`sub_10027690`), 909
-  0x1002AB49 (`sub_1002AAC0`). The step's bytes: 303 `pattern + 2 + 6*step`
-  (0x1002557D..0x10025582), 808 and 909 `pattern + 2 + 12*step` (0x1002780F, 0x1002AC98). The
-  exe's header parse copies the length unchanged (`sub_434202`, `sub_432E6E`, `sub_43363E`).
+  0x1002AB49 (`sub_1002AAC0`); nothing is stored before it. The step's bytes: 303 `pattern +
+  2 + 6*step` (0x1002557D..0x10025582), 808 and 909 `pattern + 2 + 12*step` (0x1002780F,
+  0x1002AC98). The exe's header parse copies the length unchanged (`sub_434202`, `sub_432E6E`,
+  `sub_43363E`). The clock's step loop 0x1001F433..0x1001F473 (`sub_1001EF20`) stores the last
+  tick after the loop (0x1001F479).
 - **Trigger.** A song whose device plays a pattern of length 0 or 17..255 (its data or a track
   event selects it). The panel sets 1..16 only.
 - **Effect.** Length 0: a divide error on every call of the step function, before the bar-line
-  latch, so the device never leaves the pattern, enabled or not; the render call faults as in
-  OB-6 and the export repeats a stale buffer (OB-8) [G: by analogy with OB-6, not run]. Length
-  17..255: step 16 is the next pattern's shuffle flag and length, then its steps shifted by two
-  bytes (a drum step 16 has AC, byte 0, = the next pattern's shuffle flag and the bass drum,
-  byte 1, = its length, so the bass drum hits whenever that length is not 0); past pattern
-  31 the device's live parameter block (303 `+0xC7C`, 808 `+0x1890`, 909 `+0x1891`) and the
-  object beyond [G: its content].
-- **Corpus.** None. In the user's third-party collection only `love_sees_no_colour.rbs` holds such
-  patterns (909 D2 and D3, length 32), and it never plays them.
-- **orb.** Deviates on both, to be modeled by task-337: `tb303.rs`, `tr808.rs`, `tr909.rs`
-  `step` return at once on a length of 0 (that device is silent and stays on the pattern; the
-  song plays on) and read zeros for a step past the 16th (no hit on a drum; on the 303 a C with
-  the gate open, since rest is 0).
+  latch, so the device never leaves the pattern, enabled or not. The exception leaves the step
+  loop before the last tick is stored, so the devices after it do not step and every later
+  block faults again; the render call faults as in OB-6, and the export repeats its last
+  written chunk (OB-8), or is all zeros when the fault comes from the start. Length 17..255:
+  step 16 is the next pattern's shuffle flag and length, then its steps shifted by two bytes (a
+  drum step 16 has AC, byte 0, = the next pattern's shuffle flag and the bass drum, byte 1, =
+  its length, so the bass drum hits whenever that length is not 0); past pattern 31 the
+  device's live parameter block (303 `+0xC7C`, 808 `+0x1890`, 909 `+0x1891`), then the panel's
+  changed flags and the object's run-time state [G: their bytes].
+- **Corpus.** The diag songs of task-337, all equal to rbhost: `patlen0_303`, `patlen0_909` (a
+  zero-length pattern taken at bar 2: the export repeats a chunk), `patlen0_808_off` (all
+  zeros), `patlen20_303`, `patlen20_808`, `patlen20_909`, `patlen255_303`, `patlen255_808`,
+  `patlen255_909`, `patlen_live_303`, `patlen_live_808`, `patlen_live_909`. In the user's
+  third-party collection only `love_sees_no_colour.rbs` holds such patterns (909 D2 and D3,
+  length 32), and it never plays them.
+- **orb.** Models both (task-337): `frame::Fault::PatternZeroLength` ends the block and the
+  render call as the original's exception does (`Engine::fault` records it, `orb render`
+  warns), and a step reads the bytes after its pattern from the 32 patterns and the live block.
+  Past the live block orb reads zeros, a deviation [G] decided in task-339 (option A, the user,
+  2026-11-30): the original reads the changed flags and its run-time state there.
 - **Home.** `docs/song_load.md` section 4.6, "The pattern length".
 
 ### OB-28: the 303's tune table and pitch table are read with no bound [C: the code; G: the effect past FILT]

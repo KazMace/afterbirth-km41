@@ -288,11 +288,15 @@ A pattern:
     length    How many steps it plays before it starts over, 1 to 16 (left out: 16).
               On the clipboard it is 1 to 16. A song document also takes 0 and 17 to 255,
               as a file may hold them; write 1 to 16. With 17 to 255 the pattern lasts
-              that many steps before it starts over. orb plays each step after the 16th
-              of a 303 as a C, no accent, no slide, and of a drum machine as silent;
-              ReBirth plays there whatever bytes follow the pattern. A machine whose
-              pattern has length 0 is silent in orb and stays on that pattern; ReBirth
-              is expected to stop rendering there, which has not been confirmed.
+              that many steps before it starts over, and the steps after the 16th play
+              whatever bytes follow the pattern in ReBirth's memory: the next pattern's
+              length and steps, shifted, and after D8 the machine's live settings (the
+              on switch, the pattern, the knobs). orb plays the same up to the end of
+              those settings; past them ReBirth reads its internal state, and orb plays
+              zeros there instead, so a long pattern near D8 can sound different. With
+              0 ReBirth stops rendering when the machine plays that pattern, even
+              switched off: the rest of the song is silent or repeats a moment of
+              sound, and orb renders the same and warns.
     shuffle   true: the global shuffle swings this pattern (left out: false).
     steps     A 303's 16 steps (section 4).
     lanes     A drum machine's instruments, each with 16 steps (section 5).

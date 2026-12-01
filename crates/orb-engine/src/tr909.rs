@@ -25,7 +25,8 @@ use std::sync::Arc;
 
 use crate::drums::{DrumOutput, Dual, Filter, Pitched, Simple, VoiceMut, render_split};
 use crate::frame::{
-    Block, BlockContext, ChannelDevice, Gate, GateClock, SongDevice, Sounding, Split, gate_arm,
+    Block, BlockContext, ChannelDevice, Gate, GateClock, SongDevice, Sounding, Split, ZeroLength,
+    gate_arm,
 };
 use crate::process::ProcessState;
 use crate::samples::{Retired, Sample, SampleSet};
@@ -517,6 +518,18 @@ impl Tr909 {
         &self.patterns[at..at + PATTERN_LEN]
     }
 
+    /// The byte at `off` from the patterns' start (`+0x51`) as the step function reads it,
+    /// with no bound (OB-27, task-337): the 32 patterns, then the live block (`+0x1891`, laid
+    /// out as [`Self::live`]), then 0. Past the live block the original reads the panel's
+    /// changed flags (`+0x18B2`) and the object's run-time state, which orb does not hold
+    /// (task-339, option A: a deviation [G]).
+    fn object_byte(&self, off: usize) -> u8 {
+        match off.checked_sub(self.patterns.len()) {
+            None => self.patterns[off],
+            Some(i) => self.live.get(i).copied().unwrap_or(0),
+        }
+    }
+
     /// The sample in slot `n`.
     fn sample(&self, n: usize) -> Option<Arc<Sample>> {
         Some(self.samples.shared(1000 + n as u16))
@@ -684,23 +697,21 @@ impl SongDevice for Tr909 {
     }
 
     /// Slot 1, 0x1002AAC0.
-    fn step(&mut self, tick: i32, shuffled: i32, tempo: i32) {
+    fn step(&mut self, tick: i32, shuffled: i32, tempo: i32) -> Result<(), ZeroLength> {
         if self.pattern_gate.closed() {
             // not in the original (task-218): a closed gate does not step
-            return;
+            return Ok(());
         }
         let pat = self.cur_pattern;
-        let (shuffle, len) = {
-            let p = self.pattern(pat);
-            (p[0], p[1])
-        };
+        // the header of a pattern 0..255 (the byte at `cur_pattern`, unbounded)
+        let head = pat as usize * PATTERN_LEN;
+        let (shuffle, len) = (self.object_byte(head), self.object_byte(head + 1));
         let t = if shuffle != 0 { shuffled } else { tick };
         let base = if self.song_mode { self.pat_start } else { 0 };
         let period = 48 * len as u32;
         if period == 0 {
-            // not as the original (OB-27, task-337): its `div` at 0x1002AB49 faults here
-            // (a divide error) on every call; orb skips the step
-            return;
+            // 0x1002AB49: `div` by zero, a divide error before anything is stored (OB-27)
+            return Err(ZeroLength { pattern: pat });
         }
         // 0x1002AB49: unsigned (t - base) % (48*len); the step is the signed quotient by 48
         let v = (t.wrapping_sub(base) as u32 % period) as i32;
@@ -714,7 +725,7 @@ impl SongDevice for Tr909 {
             // 0x1002AB87: the same step: only an armed flam whose tick has passed (the
             // unshuffled tick, signed) goes on
             if !(self.flam_pending && tick > self.flam_tick) {
-                return;
+                return Ok(());
             }
             self.flam_pending = false;
             true
@@ -743,15 +754,12 @@ impl SongDevice for Tr909 {
         };
         // 0x1002AC74
         if self.enabled == 0 {
-            return;
+            return Ok(());
         }
-        let at = 2 + 12 * step as usize;
-        let row: [u8; 12] = {
-            let p = self.pattern(pat);
-            // a step past the 16th (a length of 17..255) reads zeros, no hit; the original
-            // reads the bytes after the pattern (OB-27, task-337)
-            std::array::from_fn(|i| p.get(at + i).copied().unwrap_or(0))
-        };
+        // 0x1002AC98: pattern + 2 + 12*step, unbounded: a step past the 16th (a length of 17..255)
+        // reads the bytes after the pattern (OB-27)
+        let at = pat as usize * PATTERN_LEN + 2 + 12 * step as usize;
+        let row: [u8; 12] = std::array::from_fn(|i| self.object_byte(at + i));
         // 0x1002ACAF: f32(AC * accent level * 0.03125f + 1.0)
         self.set_accent(row[AC]);
         for i in (1..=11).rev() {
@@ -772,6 +780,7 @@ impl SongDevice for Tr909 {
             self.gain = st(self.accent as f64 * k);
             self.trigger(i);
         }
+        Ok(())
     }
 
     /// Slot 2, 0x1002B670: the argument is not read; the bar of the song's position, the
@@ -934,7 +943,9 @@ impl ChannelDevice for Tr909 {
                 Ok(()) => {
                     self.wrapped = true;
                     if c.playing {
-                        self.step(c.now, c.shuffled, c.tempo);
+                        // a length of 0 changes nothing (the original's step faults before any
+                        // store; the gate is not in the original)
+                        let _ = self.step(c.now, c.shuffled, c.tempo);
                     }
                 }
                 Err(v) => {
