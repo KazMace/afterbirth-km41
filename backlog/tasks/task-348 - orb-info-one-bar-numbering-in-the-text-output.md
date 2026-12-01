@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@agent-worker'
 created_date: '2026-12-01T09:22:00Z'
-updated_date: '2026-12-01T09:31:00Z'
+updated_date: '2026-12-01T11:52:00Z'
 labels:
   - cli
   - ui
@@ -38,3 +38,9 @@ Decided by the user, 2026-12-01:
 - [ ] #3 The web index drops its last_event_bar and loop_start_bar columns without breaking any deployed web app (task-346), and docs/web.md is updated
 - [ ] #4 orb info --help, docs/ui_spec.md, the guides and the tests are updated; cargo test --workspace, clippy (native and wasm32 orb-web) and nightly fmt pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Note from task-346 (2026-12-01): orb web-index --output-v1 derives the format-1 index.json from the format-2 rows by dropping columns by name (webindex::format_1). Format 1 has last_event_bar, so if task-348 drops last_event_bar from format 2 while index.json is still published (until task-350 removes it), format_1 must still write that column (compute it, don't take it from the v2 row). The format-1 output must stay byte-identical to f796a46's, as task-346's test checks.
+<!-- SECTION:NOTES:END -->
