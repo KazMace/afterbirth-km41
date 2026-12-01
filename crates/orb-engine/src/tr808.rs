@@ -419,9 +419,17 @@ impl Tr808 {
         }
     }
 
+    #[cfg(test)]
     fn pattern(&self, p: u8) -> &[u8] {
         let at = p as usize * PATTERN_LEN;
         &self.patterns[at..at + PATTERN_LEN]
+    }
+
+    /// The header (shuffle flag, length) of pattern `p`, 0..255, read as the step function reads
+    /// it ([`Self::object_byte`]): a pattern number above 31 reads past the 32 patterns (OB-29).
+    fn header(&self, p: u8) -> [u8; 2] {
+        let at = p as usize * PATTERN_LEN;
+        [self.object_byte(at), self.object_byte(at + 1)]
     }
 
     /// The byte at `off` from the patterns' start (`+0x50`) as the step function reads it,
@@ -548,8 +556,10 @@ impl Tr808 {
         } else {
             FILTER_CY
         };
-        let c = TR808_TONE[(tone >> 4) as usize];
-        let m = TR808_DECAY[(decay >> 3) as usize];
+        // 0x1002A171 `TONE8[tone >> 4]`, 0x1002A18A `DEC16[decay >> 3]`, no bound: a byte
+        // above 127 is clamped to 127 (OB-29, task-340 A)
+        let c = TR808_TONE[(tone.min(127) >> 4) as usize];
+        let m = TR808_DECAY[(decay.min(127) >> 3) as usize];
         let x = self.level(level, LEVEL_SCALE);
         let g = if bd { st((ONE - c as f64) * x) } else { st(x) };
         let s = self.sample(sample);
@@ -565,7 +575,8 @@ impl Tr808 {
         let l = lv[SD_LEVEL] as f64;
         let g1 = st((((l * K as f64) * l) * SD_SCALE as f64) * self.accent as f64);
         let g2 = st(sk * sk);
-        let a = TR808_SD_SAMPLE[((lv[SD_TONE] as usize) * 5) >> 7] as usize + 1;
+        // 0x1002A268 `SD[(tone*5) >> 7]`, no bound: clamped to 127 (OB-29)
+        let a = TR808_SD_SAMPLE[((lv[SD_TONE].min(127) as usize) * 5) >> 7] as usize + 1;
         let c = self.process.next_snare_808();
         let b = TR808_SD_NOISE_SAMPLE[TR808_SD_NOISE_SEQ[c as usize] as usize] as usize + 1;
         let (sa, sb) = (self.sample(a), self.sample(b));
@@ -588,8 +599,9 @@ impl Tr808 {
         };
         let l = level as f64;
         let g = st((((l * K as f64) * l) * K as f64) * self.accent as f64);
-        // `mov dl, byte ptr word_1014CBD8[eax*2]; mov dh, ...+1`: the u16 entry
-        let step = self.tom_step[tune as usize & 127] as u32;
+        // 0x1002A070 `mov dl, byte ptr word_1014CBD8[eax*2]; mov dh, ...+1`: the u16 entry, the
+        // byte unmasked; above 127 it is clamped to 127 (OB-29, task-340 A)
+        let step = self.tom_step[tune.min(127) as usize] as u32;
         let s = self.sample(sample);
         self.pitched[i - LT].trigger(s, g, NO_DECAY, 0, step);
         self.alt[i - LT] = !tom;
@@ -818,7 +830,7 @@ impl ChannelDevice for Tr808 {
             // `Frame::block`'s)
             self.relocate(c.now, c.now);
             let base = if self.song_mode { self.pat_start } else { 0 };
-            match gate_arm(self.pattern(self.cur_pattern), base, c) {
+            match gate_arm(&self.header(self.cur_pattern), base, c) {
                 Ok(()) => {
                     self.wrapped = true;
                     if c.playing {

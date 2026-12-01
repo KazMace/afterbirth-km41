@@ -1244,12 +1244,19 @@ impl Frame {
         };
         for (c, ch) in self.state.channels.iter_mut().enumerate() {
             let cp = p.channels[c];
-            let lev = if cp.enabled != 0 { cp.level } else { 0 } as usize;
-            let pg = pan[lev][cp.pan as usize];
+            // 0x10012C9A..0x10012CA7 `PAN[level*128 + pan]`, 0x10012CCD/0x10012D1A `T[level]`,
+            // 0x10012CD4 `T[send]`, no bound: each byte above 127 is clamped to 127 (OB-29,
+            // task-340 A)
+            let lev = if cp.enabled != 0 {
+                cp.level.min(127)
+            } else {
+                0
+            } as usize;
+            let pg = pan[lev][cp.pan.min(127) as usize];
             // 0x10012C8C..0x10012CBC: fld 1e-6; fadd PAN[0] → +0xA8; fadd PAN[1] → +0xA4
             ch.target_l = st(OFFSET as f64 + pg[0] as f64);
             ch.target_r = st(OFFSET as f64 + pg[1] as f64);
-            let ts = t[cp.send as usize] as f64;
+            let ts = t[cp.send.min(127) as usize] as f64;
             ch.send = if !self.vintage {
                 // 0x10012CCD: T[lev] * T[send] + 1e-6
                 st(t[lev] as f64 * ts + OFFSET as f64)
@@ -1271,9 +1278,10 @@ impl Frame {
         self.devices.dist.update(&ctx);
         self.devices.pcf.update(&ctx);
         self.devices.comp.update(&ctx);
-        // 0x100130D7: 2 * T[master] + 1e-6
+        // 0x100130D7: 2 * T[master] + 1e-6; 0x100130DF reads `T[master]` with no bound: a byte
+        // above 127 is clamped to 127 (OB-29)
         self.state.master_target =
-            st(MASTER_SCALE as f64 * t[p.master as usize] as f64 + OFFSET as f64);
+            st(MASTER_SCALE as f64 * t[p.master.min(127) as usize] as f64 + OFFSET as f64);
         self.state.master_comp = p.comp_id == 1;
         // 0x10013189..0x100131FD: the master meters (an integer compare of the float bits)
         for k in 0..2 {

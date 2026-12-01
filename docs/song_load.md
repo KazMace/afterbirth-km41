@@ -373,6 +373,16 @@ the drums (808 `+0x50 + 194p`, 909 `+0x51 + 194p`), 2 header bytes and 16 steps,
   neither the device data nor any track event selects (its 909 plays A1..A7 and D8). Its render
   equals rbhost's (sha256 e9025b0a...).
 
+**The pattern number** [C] task-341, for the 303, the 808 and the 909 alike. The header parse
+copies the device's pattern byte unchanged, and the step function reads the current pattern's
+header at `+0x3C + 98p` (303, 0x100253BA `mov bl,[ebp+0C94h]`), `+0x50 + 194p` (808, 0x100276AA)
+or `+0x51 + 194p` (909, 0x1002AADA) with no bound, so a pattern number of 32..255 reads past the
+32 patterns as a long length does: pattern 32's header is the live block's enable flag and
+pending pattern (a length of 32, its steps the rest of the live block and what follows), and
+from 33 on the header lies past the live block. orb reads it through `object_byte` (`header`),
+so 33..255 read zeros, a length of 0 and so the divide error above (task-339 A, the same
+deviation [G]). [OB-29](original_bugs.md).
+
 ### 4.7 TR-808, `3/56`, 6240 bytes
 
 Parse `sub_432C58` (with the file version) + `sub_432E6E` + `sub_432F8D` (via `sub_4331CC`), pack
@@ -856,6 +866,11 @@ A switch byte out of 0..1 is not clamped either: the DLL plays the 303's wavefor
 mode and the 808's selectors as `!= 0` and the PCF's mode as `== 1`, and the panel draws the byte
 as its frame index (docs/ui_spec.md section 2, "A value out of 0..1"; OB-23 in
 docs/original_bugs.md). RB-AM.rbm's demo song holds a 303 #2 waveform of 127 (task-156).
+
+A knob byte of 128..255 is not clamped by the DLL either: the 303 resonance, the 808 and 909
+tone, decay, attack, snare and tom tune and the mixer's level, pan, send and master index their
+tables past the end (OB-29 in docs/original_bugs.md, with the addresses). orb clamps those bytes
+to 127 at the lookup (task-340 A, task-341), as for the delay and distortion below.
 
 [C] task-159: the DLL's data-block handlers copy the parameter bytes into the pattern-mode copy
 with plain byte moves (`mov al,[edx+i]` / `mov [ecx+i],al`, no compare): the 303's 12 bytes

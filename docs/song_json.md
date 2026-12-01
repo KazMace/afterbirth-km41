@@ -67,8 +67,10 @@ plays the same as a named one is written as that name.
 key may be left out.
 
 Values. A knob is a whole number, normally 0 to 127 (ReBirth takes any number 0 to 255 and
-uses it as it is). A switch is written by its name (true, "saw", "A3"); a value no name stands
-for is written as its number in the same place. Text holds Latin-1 characters only.
+uses it as it is; where ReBirth would read past its tables, orb clamps a knob above 127 to
+127, but the 303's resonance still uses the raw value elsewhere, so it sounds different
+from 127). A switch is written by its name (true, "saw", "A3"); a value no name
+stands for is written as its number in the same place. Text holds Latin-1 characters only.
 
 
 2.1 "info"

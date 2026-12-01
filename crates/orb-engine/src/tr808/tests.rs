@@ -368,3 +368,21 @@ fn steps_past_the_16th_read_after_the_pattern() {
     assert!(r[l.len() - 24..].iter().all(|&b| b == 0));
     assert_eq!(row(&d, 31, 19), [0; 12]);
 }
+
+/// A pattern number above 31 (a song file's pattern byte, OB-29, task-341) reads its header
+/// past the 32 patterns as the step function does: pattern 32's is the first two bytes of the
+/// live block, from 33 on the zeros past it (task-339 A), a length of 0 and so the step's
+/// divide error.
+#[test]
+fn pattern_numbers_past_31_read_after_the_patterns() {
+    let mut d = device(DEFAULT_PARAMS, &[]);
+    d.patterns[PATTERN_LEN * 31 + 1] = 9;
+    assert_eq!(d.header(31), [0, 9]);
+    let l = d.live;
+    assert_eq!(d.header(32), [l[0], l[1]]);
+    for p in [33, 128, 255] {
+        assert_eq!(d.header(p), [0, 0], "pattern {p}");
+        d.cur_pattern = p;
+        assert_eq!(d.step(0, 0, 120_000), Err(ZeroLength { pattern: p }));
+    }
+}

@@ -513,9 +513,17 @@ impl Tr909 {
         }
     }
 
+    #[cfg(test)]
     fn pattern(&self, p: u8) -> &[u8] {
         let at = p as usize * PATTERN_LEN;
         &self.patterns[at..at + PATTERN_LEN]
+    }
+
+    /// The header (shuffle flag, length) of pattern `p`, 0..255, read as the step function reads
+    /// it ([`Self::object_byte`]): a pattern number above 31 reads past the 32 patterns (OB-29).
+    fn header(&self, p: u8) -> [u8; 2] {
+        let at = p as usize * PATTERN_LEN;
+        [self.object_byte(at), self.object_byte(at + 1)]
     }
 
     /// The byte at `off` from the patterns' start (`+0x51`) as the step function reads it,
@@ -539,9 +547,10 @@ impl Tr909 {
         768 * (now / 768)
     }
 
-    /// `DT[(d << 4) >> 7]`, the index the triggers compute from a decay byte.
+    /// `DT[(d << 4) >> 7]`, the index the triggers compute from a decay byte, with no bound
+    /// (0x1002D8E3, 0x1002DADD, 0x1002DC00); a byte above 127 is clamped to 127 (OB-29).
     fn dt(&self, d: u8) -> f32 {
-        self.decay[((d as usize) << 4) >> 7]
+        self.decay[((d.min(127) as usize) << 4) >> 7]
     }
 
     /// Instrument `i` (the switches at 0x1002AD2D, 0x1002B03C and 0x1002B359, cases 1..11) at
@@ -630,8 +639,9 @@ impl Tr909 {
         let l = level as f64;
         let g = st(((l * (l * LEVEL_SCALE as f64)) * kv as f64) * self.gain as f64);
         let m = self.dt(decay);
-        // `mov dx, word_1014E54C[eax*2]`
-        let step = self.tom_step[tune as usize & 127] as u32;
+        // 0x1002DAFB `mov dx, word_1014E54C[eax*2]`, the byte unmasked (128..255 would read DT
+        // and on): clamped to 127 (OB-29, task-340 A)
+        let step = self.tom_step[tune.min(127) as usize] as u32;
         let s = self.sample(sample);
         self.pitched[voice].trigger(s, g, m, 0, step);
     }
@@ -653,8 +663,8 @@ impl Tr909 {
         };
         let l = level as f64;
         let x = (l * (l * K as f64)) * K as f64;
-        // 0x1002DBBC: `(attack << 3) >> 7`
-        let c = TR909_BD_ATTACK[((attack as usize) << 3) >> 7];
+        // 0x1002DBBC: `(attack << 3) >> 7`, no bound: a byte above 127 is clamped (OB-29)
+        let c = TR909_BD_ATTACK[((attack.min(127) as usize) << 3) >> 7];
         let g = st((x * self.gain as f64) * (ONE - c as f64));
         let m = self.dt(decay);
         let s = self.sample(sample);
@@ -668,7 +678,8 @@ impl Tr909 {
         let g2 = st(snappy as f64 * SNAPPY_SCALE as f64);
         let l = level as f64;
         let g1 = st(((l * (l * K as f64)) * K as f64) * self.gain as f64);
-        let a = slot::BD1 + TR909_SD_SAMPLE[((tune as usize) * 5) >> 7] as usize;
+        // 0x1002DCCD `SD[(tune*5) >> 7]`, no bound: clamped to 127 (OB-29)
+        let a = slot::BD1 + TR909_SD_SAMPLE[((tune.min(127) as usize) * 5) >> 7] as usize;
         let c = self.process.next_snare_909();
         let b = slot::BD1 + TR909_SD_NOISE_SAMPLE[TR909_SD_NOISE_SEQ[c as usize] as usize] as usize;
         let (sa, sb) = (self.sample(a), self.sample(b));
@@ -938,7 +949,7 @@ impl ChannelDevice for Tr909 {
             // `Frame::block`'s)
             self.relocate(c.now, c.now);
             let base = if self.song_mode { self.pat_start } else { 0 };
-            match gate_arm(self.pattern(self.cur_pattern), base, c) {
+            match gate_arm(&self.header(self.cur_pattern), base, c) {
                 // the step triggers, its flam state anew
                 Ok(()) => {
                     self.wrapped = true;

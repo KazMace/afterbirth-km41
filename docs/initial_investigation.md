@@ -208,6 +208,12 @@ every block:   if (blk & 15) == 0: mixer_update()    // 0x10012C14; blk starts a
   runs on dist, PCF and comp, in that order (`song+0x1EC` list, 0x100130A4), routed or not. The
   meters: channel byte `T[lev]*peak` (127 above 1.0, else `trunc(x*127)`), then `peak *= 0.92`
   (`flt_10151F38`); master likewise.
+- [C] task-341: none of these reads is bounded. `PAN[lev][pan]` is read flat as
+  `PAN[lev*128 + pan]` (0x10012C9A `shl eax,7`, 0x10012C9D `add edx,eax`, 0x10012CA7), so a pan
+  of 128..255 reads the next level's row and a level of 128..255 reads past PAN into T; `T[lev]`
+  (0x10012CCD, 0x10012D1A), `T[send]` (0x10012CD4, 0x10012D00) and `T[master]` (0x100130DF) read
+  past T. orb clamps the four bytes to 127 at the lookup (task-340 A):
+  [OB-29](original_bugs.md).
 - [C] task-021: the update runs only from the block and once at the end of the song ctor
   (0x100119D4; the only other xref, 0x10012C10, is a fall-through). The ctor's update reads the
   mixer device's constructor values (`sub_10019CC0`, `sub_10019D50`): master 100, comp and PCF off,
@@ -638,7 +644,7 @@ accIn = (1 - accEnvCoef)*accAmt
      accEnv = f32(accEnvCoef*accEnv + E*accIn)                  // rounded every 4 samples
      amp = amp*ampFb + gate*ampIn
      C = clamp(((E'-0.4)*em + cs) + accEnv*kA, 0, 1)
-     c0,c1,c2,c3 = FILT[(reso>>4)*1024 + trunc(C*1023f)]
+     c0,c1,c2,c3 = FILT[(reso>>4)*1024 + trunc(C*1023f)]   // reso>>4 unbounded: OB-29
      G = ((accEnv+1)*amp)*c2;  E = E'
      4×: ph += inc; if ph > 1: ph -= 2
          x = saw ? ph : (ph <= 0.0457763672f ? -0.549316406f : 0.549316406f)
@@ -711,6 +717,12 @@ block end: the four coefficients, ph, s, y1, y2, o as f32; E = f32(E1); amp = f3
 coefficients `f32(lo + (hi - lo)*frac)` from FILT rows `l` and `l + 1` (reso 127 gives
 `l = 6`, so `l + 1` stays in the table). Within a block only the output samples are stored as
 f32; every state runs in f64 until the block end.
+
+[C] task-341: the 2.0 rows `l` and `l + 1` (0x10023892..0x100238A0) and the Vintage row
+`reso >> 4` (0x1002401B `shr esi,4`, 0x100241E1) are not bounded: a resonance byte of 128..255
+reads rows 8..15, past FILT (run-time state). orb clamps the byte to 127 for these lookups only
+(task-340 A); its other uses (the accent, the 2.0 slope, the Vintage feedback) keep the byte:
+[OB-29](original_bugs.md).
 
 ### 6.4 Device state, sequencing and slots [C] (task-023)
 
@@ -998,6 +1010,12 @@ every product in f64 in this order, one f32 store, then the voice's `f32(gain * 
 - 808: `SD` sample slots i16[5] at 0x10034090 (1..5), SEQ808 u16[32] at 0x1003409C, `N` noise
   sample slots u16[4] at 0x100340DC (6..9), TONE8 f32[8] at 0x100340E4, DEC16 f32[16] at
   0x10034104.
+- [C] task-341: no drum table read is bounded. The 808's TONE8 (0x1002A171), DEC16 (0x1002A18A),
+  SD (0x1002A268) and T808 (0x1002A070, the tune byte unmasked), the 909's C8 (0x1002DBC8), DT
+  (0x1002D8E3, 0x1002DADD, 0x1002DC00), SD (0x1002DCCD) and T909 (0x1002DAFB, unmasked; DT
+  follows it) take a byte of 128..255 past their ends. orb clamps the byte to 127 at each lookup
+  (task-340 A): [OB-29](original_bugs.md). The 909 bass tune's sample slot `25 + tune/32`
+  (0x1002DB5E) reads slots 29..32 for 128..255, as orb does.
 - 909: `SD` sample slots i16[5] at 0x10034210 (4..8), SEQ909 u16[32] at 0x1003421C (values 0..2),
   `SDN` slots u16[4] at 0x1003425C (9, 10, 11, and an unused 0), C8 f32[8] at 0x10034264.
 - T808 (0x10027061..0x10027141): `s = pow(2, 1/192)`, `k = 256 / (1*s^64)` with s^64 by six

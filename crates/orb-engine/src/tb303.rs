@@ -425,9 +425,17 @@ impl Tb303 {
         self.note_off();
     }
 
+    #[cfg(test)]
     fn pattern(&self, p: u8) -> &[u8] {
         let at = p as usize * PATTERN_LEN;
         &self.patterns[at..at + PATTERN_LEN]
+    }
+
+    /// The header (shuffle flag, length) of pattern `p`, 0..255, read as the step function reads
+    /// it ([`Self::object_byte`]): a pattern number above 31 reads past the 32 patterns (OB-29).
+    fn header(&self, p: u8) -> [u8; 2] {
+        let at = p as usize * PATTERN_LEN;
+        [self.object_byte(at), self.object_byte(at + 1)]
     }
 
     /// The byte at `off` from the patterns' start (`+0x3C`) as the step function reads it,
@@ -581,7 +589,9 @@ impl Tb303 {
         let r = self.live[RESONANCE] as f64 * RESO_20;
         let ka = KA_BASE - r * KA_SLOPE;
         let acc32 = self.acc_env as f64;
-        let rf = self.live[RESONANCE] as f64 * RESO_ROW as f64;
+        // the rows `trunc(rf*7)` and the next of `sub_10023800` (0x10023892..0x100238A0, no
+        // bound): a resonance byte above 127 is clamped to 127 (OB-29, task-340 A)
+        let rf = self.live[RESONANCE].min(127) as f64 * RESO_ROW as f64;
         if self.retrig {
             // 0x10024ABC: the coefficients at the unchanged envelope, c2*G starting at 0
             let c = clamp_c(ka * acc32 + ((e0 - ENV_BIAS) * em + cs));
@@ -637,7 +647,8 @@ impl Tb303 {
         let acc_in = (ONE - self.acc_coef as f64) * self.acc_amount as f64;
         let acc_coef = self.acc_coef as f64;
         let decay = self.env_decay as f64;
-        let row = &t.tb303_filter[(self.live[RESONANCE] >> 4) as usize];
+        // 0x1002401B `shr esi, 4`, no bound: a byte above 127 is clamped to 127 (OB-29)
+        let row = &t.tb303_filter[(self.live[RESONANCE].min(127) >> 4) as usize];
         let square = self.live[WAVEFORM] != 0;
         let mut v = self.voice();
         for quad in bus.as_chunks_mut::<4>().0 {
@@ -909,7 +920,7 @@ impl ChannelDevice for Tb303 {
             self.gate_off = -1;
         }
         let base = if self.song_mode { self.pat_start } else { 0 };
-        match gate_arm(self.pattern(self.cur_pattern), base, c) {
+        match gate_arm(&self.header(self.cur_pattern), base, c) {
             Ok(()) => {
                 self.wrapped = true;
                 if c.playing {
