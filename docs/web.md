@@ -662,7 +662,7 @@ arrays (no key names per entry), folders and mods are numbers, a hash is base64u
 | Key | Value |
 |---|---|
 | `format` | `"orb-web-index"` |
-| `version` | `2` (task-338); a change of a key's meaning, or a removed key or column, raises it; a column added at the end does not. Version 2 added four columns before `mod_variants` (which `combine` appends to the part rows), so the cached parts of version 1 are not read |
+| `version` | `2` (task-338); a change of a key's meaning, or a removed key or column the page reads, raises it; a column added at the end does not, and neither does a removed column no page reads (`last_event_bar` and `loop_start_bar`, task-348). Version 2 added four columns before `mod_variants` (which `combine` appends to the part rows), so the cached parts of version 1 are not read |
 | `songs_repo`, `mods_repo` | `{name, commit, raw_base}`: `name` is `"rb-songs"` / `"rb-mods"`, `commit` the `--songs-commit` / `--mods-commit` text or null, `raw_base` `https://raw.githubusercontent.com/pingw33n/<name>/<commit>/` (pinned to the commit, so a later push never mismatches the index) or null without the commit |
 | `mods_dir` | the mods' folder in `rb-mods` (`"mods"`) |
 | `song_dirs` | the songs' folders, sorted, each relative to the repository root (`"songs"`, `"songs/Some/Folder"`) |
@@ -670,8 +670,7 @@ arrays (no key names per entry), folders and mods are numbers, a hash is base64u
 | `mod_columns`, `mods` | the columns of a mod row, and the rows, sorted by file name |
 
 A **song row** has the columns `dir`, `file`, `size`, `sha256`, `error`, `format`, `version`,
-`title`, `mod_name`, `tempo_bpm`, `last_event_bar`, `mode`, `loop_on`, `loop_start_bar`,
-`loop_bars`, `mod_variants`. The song's path is
+`title`, `mod_name`, `tempo_bpm`, `mode`, `loop_on`, `loop_bars`, `mod_variants`. The song's path is
 `song_dirs[dir] + "/" + file`.
 - `size` (bytes) and `sha256` (the file's SHA-256, base64url without padding, 43 characters; the
   alphabet is `A-Z a-z 0-9 - _`).
@@ -679,11 +678,14 @@ A **song row** has the columns `dir`, `file`, `size`, `sha256`, `error`, `format
   read error), and every column after it is null.
 - The facts are those of `orb info --json` (`SongFacts`, so the page and the CLI agree), only the
   ones the browser shows: `format` (`"rbs"` or `"rb1x"`), `version`, `title`, `mod_name`,
-  `tempo_bpm`, `last_event_bar` (1-based bar of the latest track event, null for a song with no
-  events), and, for the random choice (task-338, section 9.5): `mode` (`"song"` or `"pattern"`),
-  `loop_on` (1 or 0), `loop_start_bar` (counted from 0) and `loop_bars` (the loop's length in
-  bars). The rest of `orb info` (text, web page, copyright, shuffle and so on) is read from the
-  song when it is opened.
+  `tempo_bpm`, and, for the random choice (task-338, section 9.5): `mode` (`"song"` or
+  `"pattern"`), `loop_on` (1 or 0) and `loop_bars` (the loop's length in bars). `last_event_bar`
+  and `loop_start_bar` were columns until task-348 and are gone: no page read them, and
+  `orb info` now gives the song positions (`last_event`, `loop_start`; they are not in the index).
+  Dropping two columns the page does not read needs no version bump: the page takes a column by
+  name and one that is missing is null (`Table::cell`), so the pages of format 2 deployed before
+  task-348 read the new file (8.5). The rest of `orb info` (text, web page, copyright, shuffle
+  and so on) is read from the song when it is opened.
 - `mod_variants`: the indexes in `mods` of every mod whose INFO name is `mod_name`, in orb's
   order; the first is the mod `orb render` loads. The built-in kit is `mod_name` equal to
   `"Standard ReBirth"` exactly (the song then has no variants); any other song with no variants
@@ -760,10 +762,13 @@ app) never meets a format it refuses. The page asks for it with the request cach
 
 `index.json`, the name the apps deployed before 2026-11-30 fetch, is **kept in format 1** (the
 layout of before task-338: `"version": 1` and the song rows without `mode`, `loop_on`,
-`loop_start_bar` and `loop_bars`; checked byte for byte against the old orb's output on the same
-parts). `orb web-index ... --output-v1 FILE` writes it beside the main output (`webindex::format_1`
-derives it from the format 2 text, dropping the four columns by name), `scripts/build-web.sh
---index-v1 FILE` publishes it as `index.json`, and the Pages workflow passes both. It is a stale
+`loop_start_bar` and `loop_bars`, with `last_event_bar`; checked byte for byte against the old
+orb's output on the same parts). `orb web-index ... --output-v1 FILE` writes it beside the main
+output. Both files are made from the full rows of the parts, which still hold `last_event_bar` and
+`loop_start_bar` (`webindex::ROW_COLUMNS`): `webindex::format_2` drops those two by name for
+`index-v2.json` (task-348) and `webindex::format_1` drops the four columns of format 2 for
+`index.json`, `scripts/build-web.sh --index-v1 FILE` publishes it as `index.json`, and the
+Pages workflow passes both. It is a stale
 copy for old apps only, to be removed by a later task (the first deploy after the user decides
 it has been long enough; one release cycle is suggested): the new page never reads it.
 

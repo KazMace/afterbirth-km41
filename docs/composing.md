@@ -21,9 +21,10 @@ Write a document, turn it into a song, listen, change one thing, listen again:
     orb render song.rbs -o song.wav
     orb play song.rbs --bar 8 --seconds 20
 
-`orb info` shows the mode, the tempo and the loop, the first things to check when a song does
-not play as you expected. `orb render` writes the loop as a file to open in any player;
-`orb play` plays the song with no window, here from 9.1 for 20 seconds.
+`orb info` shows the mode, the tempo and the loop (song positions: "Loop: on, 1.1 to 9.1 (8
+bars)"), the first things to check when a song does not play as you expected. `orb render`
+writes the loop as a file to open in any player; `orb play` plays the song with no window,
+here from 9.1 for 20 seconds.
 
 Bar numbers. The song's positions count bars from 1, as ReBirth's display does ("9.1" is the
 start of bar 9), but --range and --bar count them from 0: add 1 to get the song's bar. So
@@ -752,10 +753,10 @@ first prints the peak and the mean level, the second the silent stretches:
     ffmpeg -i song.wav -af volumedetect -f null -
     ffmpeg -i song.wav -af silencedetect -f null -
 
-Check what plays. `orb info song.rbs` shows the mode, the tempo, the loop and the bar of the
-last song event. A song in pattern mode plays the selected patterns over and over and ignores
-the song tracks; a loop that ends too early renders too little, and the events after its end
-are not in the render.
+Check what plays. `orb info song.rbs` shows the mode, the tempo, the loop and the position of
+the last song event ("Last event: 7.4"). A song in pattern mode plays the selected patterns over
+and over and ignores the song tracks; a loop that ends too early renders too little, and the
+events after its end are not in the render.
 
 Check where a value is. When a change makes no difference, the usual cause is a value written
 only under "devices", "mixer" or "effects" of a song in song mode: those are pattern mode's

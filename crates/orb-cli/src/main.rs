@@ -100,16 +100,18 @@ enum Cmd {
     /// Print a song's metadata, as File > Info of the UI shows it: the format and version, the
     /// window title, the more text, the web page, the copyright, the mod and where it resolves
     /// (the built-in kit, a file of the mod folder, missing, or not checked), the tempo, the
-    /// shuffle, the mode (song or pattern), the loop (start bar and length in bars) and the
-    /// synth sound. Reads RBS 4.x files and ReBirth 1.x MIDI-file songs. One `Label: value`
-    /// per line; a text of several lines is indented below its label.
+    /// shuffle, the mode (song or pattern), the loop (from and to, as song positions, and its
+    /// length in bars) and the synth sound. Reads RBS 4.x files and ReBirth 1.x MIDI-file songs.
+    /// One `Label: value` per line; a text of several lines is indented below its label.
     ///
     /// `--json` prints one object with stable keys: file, format ("rbs" or "rb1x"), version,
     /// title, text, web_page, copyright, mod_name, mod_resolution ("builtin", "file", "missing"
     /// or "not_checked"), mod_file (path or null), mod_web, mod_ftp, tempo_bpm, shuffle, mode
-    /// ("song" or "pattern"), loop_on, loop_start_bar, loop_bars (bars counted from 0, as in
-    /// render --range), synth_sound ("vintage" or "rebirth2"), last_event_bar (the 1-based bar
-    /// of the latest track event, null when there are none) and last_event_tick.
+    /// ("song" or "pattern"), loop_on, loop_start and loop_end (the loop as song positions,
+    /// "bar.step" counted from 1 as in the song JSON, "1.1" and "89.1"; the end is exclusive),
+    /// loop_bars (its length in bars), synth_sound ("vintage" or "rebirth2"), last_event (the
+    /// position of the latest track event, "87.4", null when there are none) and
+    /// last_event_tick (its tick, 768 a bar).
     ///
     /// An .rbs song has no length field: the original plays to the end of bar 999 (tick
     /// 767231, 0x1001F484) unless the loop is on, so "Last event" is the nearest thing to the
@@ -200,16 +202,16 @@ enum Cmd {
     /// repository's root (they start with the folder's own name, `songs/` or `mods/`), so
     /// `raw_base` + path is the URL.
     ///
-    /// Top-level keys: format ("orb-web-index"), version (1), songs_repo and mods_repo
+    /// Top-level keys: format ("orb-web-index"), version (2), songs_repo and mods_repo
     /// (name, commit, raw_base; null without --songs-commit / --mods-commit), mods_dir,
     /// song_dirs, song_columns, songs, mod_columns, mods. A table's rows are arrays in the order
     /// of its columns: songs dir (index in song_dirs), file, size, sha256 (base64url), error
     /// (null, or why orb cannot read the song, and then the rest is null), format, version,
-    /// title, mod_name, tempo_bpm, last_event_bar and mod_variants (indexes in mods of every mod
-    /// whose INFO name matches, ignoring ASCII case, in orb's order: the bytes of the file
-    /// name); mods file, size, sha256, name (INFO name, null when it has none or is no mod),
-    /// recrypted (0 or 1) and error. Mods are read in the top level of the folder only, as orb
-    /// does; songs in all folders below. docs/web.md section 8.
+    /// title, mod_name, tempo_bpm, mode, loop_on, loop_bars and mod_variants (indexes in mods of
+    /// every mod whose INFO name matches, ignoring ASCII case, in orb's order: the bytes of the
+    /// file name); mods file, size, sha256, name (INFO name, null when it has none or is no
+    /// mod), recrypted (0 or 1) and error. Mods are read in the top level of the folder only,
+    /// as orb does; songs in all folders below. docs/web.md section 8.
     // a developer tool (task-137): not in `orb --help`, still works
     #[command(hide = true)]
     WebIndex {
@@ -853,14 +855,19 @@ fn web_index(
             (None, None) => unreachable!("clap requires one"),
         }
     }
-    let out = webindex::build(&webindex::Options {
+    let opts = webindex::Options {
         songs: source(&songs, &songs_part),
         mods: source(&mods, &mods_part),
         songs_commit: commits.0.as_deref(),
         mods_commit: commits.1.as_deref(),
-    })?;
-    if let Some(v1) = &output.1 {
-        put(v1, webindex::format_1(&out)?)?;
-    }
+    };
+    let out = match &output.1 {
+        Some(v1) => {
+            let (v2, text1) = webindex::build_both(&opts)?;
+            put(v1, text1)?;
+            v2
+        }
+        None => webindex::build(&opts)?,
+    };
     put(&output.0.expect("clap requires --output"), out)
 }

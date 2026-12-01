@@ -203,11 +203,12 @@ fn index_of_a_fixture() {
     assert_eq!(calm["mod_name"], "Standard ReBirth");
     assert_eq!(calm["mod_variants"], serde_json::json!([]));
     assert_eq!(calm["tempo_bpm"], 130.0);
-    assert_eq!(calm["last_event_bar"], 176);
+    // task-348: the bar columns are gone (a song position is in `orb info`); the page reads
+    // neither
+    assert!(calm.get("last_event_bar").is_none() && calm.get("loop_start_bar").is_none());
     // the facts of the random choice (task-338): as `orb info --json` says
     assert_eq!(calm["mode"], "song");
     assert_eq!(calm["loop_on"], 1);
-    assert_eq!(calm["loop_start_bar"], 0);
     assert_eq!(calm["loop_bars"], 172);
 
     // the mod lookup is orb's own, over the same folder: the INFO name only, ASCII case ignored,
@@ -409,7 +410,8 @@ fn parts_combine_to_the_full_index() {
 
 /// task-346: `--output-v1` also writes the format 1 index (the layout before task-338): version
 /// 1, the song rows without `mode`, `loop_on`, `loop_start_bar` and `loop_bars`, all else as in
-/// the format 2 file.
+/// the format 2 file. Format 2 has no `last_event_bar` since task-348, format 1 keeps it (the
+/// apps deployed before format 2 read it).
 #[test]
 fn format_1_beside_format_2() {
     let tmp = tempfile::tempdir().unwrap();
@@ -468,8 +470,26 @@ fn format_1_beside_format_2() {
             .filter(|(c, _)| old.contains(&c.as_str().unwrap()))
             .map(|(_, x)| x)
             .collect();
-        assert_eq!(r1.as_array().unwrap().iter().collect::<Vec<_>>(), want);
+        // the format 2 row has no last_event_bar: the format 1 one has it, in its place
+        let got: Vec<&Value> = r1
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| old[*i] != "last_event_bar")
+            .map(|(_, x)| x)
+            .collect();
+        assert_eq!(got, want);
     }
+    // Calm's last event is in bar 176 (tick 134712), as before task-348
+    let calm = rows1
+        .iter()
+        .find(|r| r[1] == "Calm.rbs")
+        .expect("Calm is indexed");
+    assert_eq!(
+        calm[old.iter().position(|c| *c == "last_event_bar").unwrap()],
+        176
+    );
     // everything else is the same
     let strip = |mut v: Value| {
         for k in ["version", "song_columns", "songs"] {

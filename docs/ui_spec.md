@@ -1738,8 +1738,10 @@ is one more entry.
   - the read-only facts: the mod's name with its state
   (built-in kit, loaded, or missing with the built-in kit playing) and the mod's web and ftp
   addresses, the format version of the file as read, and the tempo, mode, loop,
-  shuffle and synth sound of the file, and "Last event": `bar N` (1-based) of the song's last
-  track event, or `none` (task-124; `SongFacts::last_event_bar`, the same facts `orb info`
+  shuffle and synth sound of the file ("Loop" as `orb info` prints it: `on, 1.1 to 89.1 (88
+  bars)` or `off, ...`, the loop's song positions, the end exclusive; task-348), and "Last event": the song position of the song's last
+  track event as the song JSON writes it, `bar.step` counted from 1 (`87.4`; a second 32nd of a
+  step has a `+`), or `none` (task-124, task-348; `SongFacts::last_event`, the same facts `orb info`
   prints, for a 4.x and a 1.x song; an .rbs song has no length field, so this is its useful
   length). The row follows the song as it is now: it is the latest tick over the engine's
   tracks (`Link::loaded_tracks`, which Save writes since task-143: without the events the load
