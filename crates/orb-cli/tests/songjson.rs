@@ -750,13 +750,13 @@ fn render_doc(dir: &Path, name: &str, text: &str, range: Option<&str>) -> Vec<i1
 #[test]
 fn a_slide_on_the_last_step_ties_over_the_bar_line() {
     let d = tmp();
-    let tail_rms = |last: &str, change: bool| -> f64 {
+    let tail_rms = |last: &str, changed: bool| -> f64 {
         let steps: Vec<String> = std::iter::once("\"C\"".to_string())
             .chain(std::iter::repeat_n("\".\"".to_string(), 14))
             .chain(std::iter::once(format!("\"{last}\"")))
             .collect();
         let steps = steps.join(", ");
-        let change = if change {
+        let change = if changed {
             r#", "2.1": {"pattern": "A2"}"#
         } else {
             ""
@@ -772,20 +772,17 @@ fn a_slide_on_the_last_step_ties_over_the_bar_line() {
                           "808": {{"1.1": {{"enabled": false}}}},
                           "909": {{"1.1": {{"enabled": false}}}}}}}}"#
         );
-        let s = render_doc(
-            d.path(),
-            &format!("slide{last}{change}").replace('~', "s"),
-            &text,
-            None,
-        );
+        let suffix = if changed { "_change" } else { "" };
+        let name = format!("slide{}{suffix}", last.replace('~', "s"));
+        let s = render_doc(d.path(), &name, &text, None);
         // a 16th is 5512.5 frames at 120 BPM: the last quarter of step 16 of bar 1
         let (a, b) = (2 * (15.75 * 5512.5) as usize, 2 * (16.0 * 5512.5) as usize);
         let x = &s[a..b];
         (x.iter().map(|&v| v as f64 * v as f64).sum::<f64>() / x.len() as f64).sqrt()
     };
-    for change in [false, true] {
-        let (plain, slide) = (tail_rms("G", change), tail_rms("G~", change));
-        assert!(slide > 4.0 * plain, "change {change}: {plain} {slide}");
+    for changed in [false, true] {
+        let (plain, slide) = (tail_rms("G", changed), tail_rms("G~", changed));
+        assert!(slide > 4.0 * plain, "change {changed}: {plain} {slide}");
     }
 }
 
