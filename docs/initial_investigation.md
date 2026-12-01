@@ -1450,7 +1450,7 @@ runs `N` idle blocks (a multiple of 16) between its activation and the export.
 | State | Effect on the export |
 |---|---|
 | 303 oscillator phase | [C] Free-running while idle (`+0xCA4`, not reset by note-on): depends on `N` and changes the waveform of every 303 note |
-| 303 filter (y1, y2, s), amp, E, accent env, cutoff smoother | Settle while idle towards fixed points driven by the 1e-6 offsets [G: convergence not proven] |
+| 303 filter (y1, y2, s), amp, E, accent env, cutoff smoother | Settle while idle towards fixed points driven by the 1e-6 offsets [G: convergence not proven]. [C] The cutoff smoother's point depends on its history: a dead band of 209 f32 fixed points, the one reached set by the cutoff it came from (task-308, `docs/export_state.md` §7.2, `docs/song_load.md` §14) |
 | Leftover sub-block buffer in `sub_100139E0` | [C] Refuted: always empty at export start in the app (`docs/export_state.md` §5) |
 | Mixer 16-block counter (starts at 10), effect counters | [C] With MME, a fixed phase (`10 + 16k`; effects 0 mod 16); with DirectSound (512-frame calls) it can be off by 8 |
 | Mixer and effect smoothed gains | [G] Settle to their targets while idle (expected from the smoothing, not proven) |

@@ -1316,18 +1316,44 @@ Initialize Loop on `init_loop.rbs` equals orb's render of the saved file at `--i
 the same song in a fresh session, made with the committed `tests/songs/edit_init/export.sh`, at
 `--idle-blocks 6016` with about 9 s from the open to the export [C: the match, measured with
 `fit.sh`, README of that folder]: 9 s x 44100 / 64 is about 6200 blocks, so N follows the idle
-time as the explanation below assumes. **Open (task-308):** six other exports match orb's render
-of the saved file at no idle count N searched (steps of 16): in fresh sessions (one start of
-ReBirth per export), Initialize Song on `init_loop.rbs` and both commands on `init_zero.rbs`,
-N 0..30000; in the first session (several songs opened in one ReBirth), the same three, N
-0..60000. Each first differs at frame 66, the loop's first 303 sample, and in each the command
-changed the live 303 tune at the position (66 to 70), while in the matching one it did not.
-[G] The cause: the 303's oscillator phase runs free while idle
-(`docs/initial_investigation.md`, the idle blocks) with an increment that depends on the tune,
-so it depends on the time before and after the command, which a render of the saved file with
-one idle count cannot reproduce. So the tracks are shown equal (node for node, 4 of 4) and two
-exports of Initialize Loop on `init_loop.rbs` equal (two sessions); the six exports after a
-command that changes the live values are not shown equal.
+time, as for a song that was just opened.
+
+**The other six exports (task-308) [C].** Six other exports equal orb's render of the saved file
+at no idle count N (searched in steps of 16: fresh sessions N 0..30000, the first session N
+0..60000): Initialize Song on `init_loop.rbs` and both commands on `init_zero.rbs`, each in a
+fresh session (one start of ReBirth per export) and in the first session (several songs opened
+in one ReBirth). They differ from the loop's first 303 note on (frame 66), and in each the
+command changed the 303-1's live values at the position (its cutoff 65 to the pattern copy's 33,
+its Tune 66 to 70), while in the matching export it changed nothing (that loop starts at bar 3,
+so the chase at position 0 found the old values). All eight exports equal, byte for byte, orb
+running the command live: the original song loaded and activated, N1 idle blocks, the command
+(`Engine::init_song` / `init_loop`), then the export after N2 more idle blocks
+(`orb_engine::frame::export::export`), with N1 = 2064 (about 3 s) and the N2 of the table in
+`tests/songs/edit_init/README.md` (`crates/orb-engine/tests/edit_init.rs`,
+`the_exports_are_the_command_made_live`, against each WAV's SHA-256). The split hardly matters:
+for the fresh Initialize Song on `init_zero.rbs` (total 7408) every N1 of 32..4096 gives the same
+export; N1 0 or 16, or an N2 below about 1500 blocks, do not.
+
+The cause is the 303's **cutoff smoother** `+0xCC0`/`+0xCC4`, not its oscillator phase. The
+2.0 sound computes it once a block (0x100248E7..0x10024965): `cs = (flt_10124710*cs1 +
+cut*flt_10124714) - flt_1012470C*cs2`, the old `cs1` moved to `cs2` (0x1002495F) and the new
+one stored as f32 (`fstp dword [ebp+0CC0h]` at 0x10024965). With that rounding every block the
+recursion stops wherever `cs1 = cs2` is a fixed point, and around each target there is a dead
+band of them: 209 consecutive f32 values, about 6.2e-6 either side of the exact target (cutoff
+33: 0.53534067..0.53535306, exact 0.535346874; cutoff 65: 0.60841054..0.60842294). Which one it
+stops at depends on where it came from. A load of the saved file starts it at 0.5 (the ctor)
+with the new cutoff, and it stops at 0.5353414; the original's song idled at the old cutoff
+(settled at 0.6084222), then the command's chase set the new one and it fell to 0.53535235 [C:
+orb's 303 state after both runs, every other field equal (phase, filter, amp, coefficients,
+pitch); the exports above]. The smoother feeds the cutoff of the first note's filter, so the
+export differs from the loop's first 303 note on. A render of the saved file at one idle count
+cannot model that history. Once settled, the smoother no longer depends on when the change
+came, so the export depends on the total idle time only, as for a song that was just opened.
+
+[G, refuted] The explanation of task-306 was the oscillator phase `+0xCA4` running at a
+Tune-dependent rate while idle. Tune does not reach the idle increment: the phase steps by
+`PITCH[+0xCB4 >> 4]` (0x1002499E), the glided pitch, 0 before any note; Tune enters only the
+note-on's target `+0xCB0` (0x10023EBF). The phases of both runs above are equal.
 
 **orb.** `Engine::init_song` and `Engine::init_loop` (`crates/orb-engine/src/frame/mod.rs`),
 `Sequencer::clear_tracks`, `clear_range` and `refresh`, `Track::remove_range` and `insert_state`
