@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@agent-complex'
 created_date: '2026-12-02T14:56:00Z'
-updated_date: '2026-12-02T15:45:00Z'
+updated_date: '2026-12-02T17:10:00Z'
 labels:
   - ui
 milestone: m-7
@@ -86,6 +86,8 @@ Review round 1 (send back, five defects), fixed in the amended commit:
 5. frame_time.rs until_final: the count must be 0 before the frame and after it (a frame that starts a job does not end the wait).
 
 Round 1 checks: cargo +nightly fmt --all --check clean; cargo clippy --all-targets -- -D warnings clean; cargo clippy --locked --target wasm32-unknown-unknown -p orb-web --all-targets -- -D warnings clean; cargo test --workspace exit 0 (137 test binaries ok, 1355 tests passed, 0 failed); the resize test 30 of 30 runs in a row idle and 10 of 10 with 30 busy loops on 10 cores; resize_panic passes.
+
+Supervisor, 2026-12-02: CI run 46923739841 on be0ca18 passed on every platform (clippy and test on ubuntu, windows and macos; the macOS plugin validators after a rerun for a runner shortage). Criterion 2 is confirmed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
