@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@agent-chore'
 created_date: '2026-12-01T14:35:00Z'
-updated_date: '2026-12-01T15:06:00Z'
+updated_date: '2026-12-02T08:25:00Z'
 labels:
   - tests
 milestone: m-5
@@ -30,7 +30,7 @@ The supervisor reruns CI after the push. The macOS jobs of that run were cancell
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 No test in crates/orb-cli/tests/songjson.rs builds a file name from JSON text or other characters Windows refuses
-- [ ] #2 cargo test --workspace, clippy and nightly fmt pass; the supervisor confirms the CI Windows job after the push
+- [x] #2 cargo test --workspace, clippy and nightly fmt pass; the supervisor confirms the CI Windows job after the push
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -66,6 +66,8 @@ Commands run from the worktree after the rebase onto ca7e3b1 (the branch was at 
 - cargo test -p orb-cli --test songjson: 17 passed, 0 failed, exit 0 (a_slide_on_the_last_step_ties_over_the_bar_line ok).
 - cargo clippy --all-targets -- -D warnings: exit 0.
 - cargo test --workspace: 131 test binaries, 1310 passed, 0 failed, 6 ignored, exit 0. Full log in the scratchpad file t352_workspace.log.
+
+Supervisor, 2026-12-02: CI run 46838840620 on 52974bb, clippy and test (windows-latest) success.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
