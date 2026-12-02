@@ -693,9 +693,13 @@ pub enum HostParam {
 
 impl HostParam {
     fn new(s: &Spec) -> HostParam {
+        Self::named(s, params::name(s.target))
+    }
+
+    /// The parameter of `s` with the host name `name` (the effect plugins', task-351).
+    pub(crate) fn named(s: &Spec, name: String) -> HostParam {
         let spec = *s;
         let parse_spec = *s;
-        let name = params::name(s.target);
         if s.continuous() {
             HostParam::Continuous(
                 FloatParam::new(

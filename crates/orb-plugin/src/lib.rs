@@ -21,6 +21,8 @@ pub mod clip;
 pub mod core;
 pub mod drag;
 pub mod editor;
+pub mod fx;
+pub mod fx_editor;
 pub mod instance;
 pub mod params;
 pub mod plugin_log;
@@ -288,4 +290,10 @@ impl Vst3Plugin for OrbPlugin {
         &[Vst3SubCategory::Instrument, Vst3SubCategory::Synth];
 }
 
-nice_export_vst3!(OrbPlugin);
+nice_export_vst3!(
+    OrbPlugin,
+    fx::PcfPlugin,
+    fx::DistPlugin,
+    fx::DelayPlugin,
+    fx::CompPlugin
+);

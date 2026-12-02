@@ -25,6 +25,7 @@ pub mod drum_editor;
 pub mod editor_frame;
 pub mod embed;
 pub mod error_box;
+pub mod fx_view;
 pub mod info;
 pub mod key_help;
 pub mod keys;

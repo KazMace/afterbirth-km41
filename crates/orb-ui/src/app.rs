@@ -714,6 +714,10 @@ pub struct PartTextures {
     swept: u64,
     /// The textures drawn as placeholders in this frame, to rasterize (`flush_part_textures`).
     pending: Vec<PendingTexture>,
+    /// The sizes a settled resize needs, to rasterize on a background thread while the part
+    /// is drawn from its texture at the old size (`flush_part_textures`, [`part_texture`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    behind: Vec<(&'static [u8], [u32; 2])>,
     /// The web page: the size each part was last rasterized at (not only asked for, as
     /// `latest`). A part whose new size waits for its slice is drawn from that texture meanwhile,
     /// so a resize never shows a half-drawn panel (task-172).
@@ -772,8 +776,103 @@ fn no_preview_id() -> egui::Id {
     egui::Id::unique("orb-ui no preview")
 }
 
-/// Rasterizes `svg` at `size` pixels as egui_extras' SVG loader does.
-fn raster(svg: &[u8], size: [u32; 2]) -> Option<egui::ColorImage> {
+/// The rasterized part images of the process (task-351, the user's request of 2026-12-02: the
+/// plugin editors open again at once, as when switching between effects in a host's FX chain):
+/// shared by every window and every plugin instance in the process, kept on the CPU (a new
+/// window's GPU context cannot use an old one's textures, so a window uploads them instead of
+/// rasterizing again), keyed by the SVG (its bytes' address: the embedded parts are `'static`)
+/// and the pixel size. Only the sizes drawn are kept (the user's correction of 2026-12-02):
+/// when a new size of an SVG is rasterized, its sizes not drawn for [`RASTER_KEEP_S`] go (the
+/// old scale's, once a resize settles), so an SVG keeps the sizes it is drawn at, one in most
+/// cases (a part drawn at two sizes in a panel keeps both). Native only: the web page keeps no
+/// CPU copy (one window, no reopening; its part images stay on the GPU, as before).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct RasterCache {
+    /// The image and the time it was last drawn (seconds of [`clock`]).
+    map: std::collections::HashMap<(usize, [u32; 2]), (Arc<egui::ColorImage>, f64)>,
+}
+
+/// How long a size not drawn is kept once another size of its SVG is rasterized: longer than
+/// the frames of a window that draws it (a part drawn at two sizes keeps both), shorter than a
+/// resize's settling ([`RESIZE_SETTLE_S`]), after which the old scale's sizes go.
+#[cfg(not(target_arch = "wasm32"))]
+pub const RASTER_KEEP_S: f64 = 0.25;
+
+/// Seconds since the first call: the cache's clock (one for the process).
+#[cfg(not(target_arch = "wasm32"))]
+fn clock() -> f64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+static RASTER_CACHE: std::sync::LazyLock<std::sync::Mutex<RasterCache>> =
+    std::sync::LazyLock::new(Default::default);
+
+#[cfg(not(target_arch = "wasm32"))]
+fn raster_cache() -> std::sync::MutexGuard<'static, RasterCache> {
+    RASTER_CACHE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The process's image of `svg` at `size` pixels, if it has one (noted as drawn).
+#[cfg(not(target_arch = "wasm32"))]
+fn cached_raster(svg: &[u8], size: [u32; 2]) -> Option<Arc<egui::ColorImage>> {
+    let now = clock();
+    let mut c = raster_cache();
+    let e = c.map.get_mut(&(svg.as_ptr() as usize, size))?;
+    e.1 = now;
+    Some(e.0.clone())
+}
+
+/// Notes that the image of `svg` at `size` is drawn (a frame drew its texture).
+#[cfg(not(target_arch = "wasm32"))]
+fn drawn_raster(svg: &[u8], size: [u32; 2]) {
+    let now = clock();
+    if let Some(e) = raster_cache().map.get_mut(&(svg.as_ptr() as usize, size)) {
+        e.1 = now;
+    }
+}
+
+/// Keeps the image of `svg` at `size`, dropping the SVG's sizes not drawn for
+/// [`RASTER_KEEP_S`].
+#[cfg(not(target_arch = "wasm32"))]
+fn keep_raster(svg: &[u8], size: [u32; 2], image: Arc<egui::ColorImage>) {
+    let now = clock();
+    let key = svg.as_ptr() as usize;
+    let mut c = raster_cache();
+    c.map
+        .retain(|(k, _), (_, t)| *k != key || now - *t <= RASTER_KEEP_S);
+    c.map.insert((key, size), (image, now));
+}
+
+/// The process's rasterized part images: their count and bytes (tests, measurements).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn raster_cache_stats() -> (usize, usize) {
+    let c = raster_cache();
+    let bytes = c.map.values().map(|(i, _)| i.pixels.len() * 4).sum();
+    (c.map.len(), bytes)
+}
+
+/// Rasterizes `svg` at `size` pixels as egui_extras' SVG loader does, or takes the process's
+/// image of it ([`RasterCache`]); `keep`: the image is the size drawn and replaces the SVG's
+/// image in the cache (not a preview, which the full size follows at once).
+#[cfg(not(target_arch = "wasm32"))]
+fn raster(svg: &[u8], size: [u32; 2], keep: bool) -> Option<egui::ColorImage> {
+    if let Some(i) = cached_raster(svg, size) {
+        return Some((*i).clone());
+    }
+    let image = raster_uncached(svg, size)?;
+    if keep {
+        keep_raster(svg, size, Arc::new(image.clone()));
+    }
+    Some(image)
+}
+
+fn raster_uncached(svg: &[u8], size: [u32; 2]) -> Option<egui::ColorImage> {
     let hint = egui::load::SizeHint::Size {
         width: size[0],
         height: size[1],
@@ -783,16 +882,20 @@ fn raster(svg: &[u8], size: [u32; 2]) -> Option<egui::ColorImage> {
     egui_extras::image::load_svg_bytes_with_size(svg, hint, &options).ok()
 }
 
-/// Rasterizes the jobs (svg, size) on `threads` threads, the biggest first.
+/// Rasterizes the jobs (svg, size, kept in the process's cache) on `threads` threads, the
+/// biggest first.
 #[cfg(not(target_arch = "wasm32"))]
-fn raster_all(jobs: &[(&'static [u8], [u32; 2])], threads: usize) -> Vec<Option<egui::ColorImage>> {
+fn raster_all(
+    jobs: &[(&'static [u8], [u32; 2], bool)],
+    threads: usize,
+) -> Vec<Option<egui::ColorImage>> {
     let mut order: Vec<usize> = (0..jobs.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(jobs[i].1[0] * jobs[i].1[1]));
     let images: Vec<std::sync::Mutex<Option<egui::ColorImage>>> =
         jobs.iter().map(|_| Default::default()).collect();
     if threads <= 1 {
         for &i in &order {
-            *images[i].lock().unwrap() = raster(jobs[i].0, jobs[i].1);
+            *images[i].lock().unwrap() = raster(jobs[i].0, jobs[i].1, jobs[i].2);
         }
     } else {
         let next = std::sync::atomic::AtomicUsize::new(0);
@@ -804,7 +907,7 @@ fn raster_all(jobs: &[(&'static [u8], [u32; 2])], threads: usize) -> Vec<Option<
                         let Some(&i) = order.get(k) else {
                             break;
                         };
-                        let image = raster(jobs[i].0, jobs[i].1);
+                        let image = raster(jobs[i].0, jobs[i].1, jobs[i].2);
                         *images[i].lock().unwrap() = image;
                     }
                 });
@@ -891,6 +994,8 @@ pub fn pending_parts(ctx: &egui::Context) -> usize {
 /// thread where there are no threads, as in a browser), and sets their images. `App::show`
 /// calls it at the end of every frame; a frame drawn outside it calls it before its next part.
 pub fn flush_part_textures(ctx: &egui::Context) {
+    #[cfg(not(target_arch = "wasm32"))]
+    flush_behind(ctx);
     let pending = ctx.data_mut(|d| {
         std::mem::take(
             &mut d
@@ -916,7 +1021,7 @@ fn flush_slice(ctx: &egui::Context, mut pending: Vec<PendingTexture>) {
     let mut done = 0;
     while done < pending.len() && t0.elapsed() < std::time::Duration::from_millis(30) {
         let p = &mut pending[done];
-        if let Some(image) = raster(p.svg, p.size) {
+        if let Some(image) = raster_uncached(p.svg, p.size) {
             p.handle.set(image, p.options);
         }
         done += 1;
@@ -940,11 +1045,66 @@ fn flush_slice(ctx: &egui::Context, mut pending: Vec<PendingTexture>) {
     }
 }
 
+/// How long after a resize settles a part missing at its size is rasterized behind its old
+/// texture ([`flush_behind`]); later (a part whose size changes for another reason) it is
+/// rasterized in its frame.
+pub const BEHIND_S: f64 = 2.0;
+
+/// The sizes being rasterized behind the old textures ([`flush_behind`]), by SVG and size: a
+/// frame drawn meanwhile does not ask for them again.
+#[cfg(not(target_arch = "wasm32"))]
+static BEHIND: std::sync::LazyLock<std::sync::Mutex<RasterKeys>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Images of the process's cache by SVG (its bytes' address) and pixel size.
+#[cfg(not(target_arch = "wasm32"))]
+type RasterKeys = std::collections::HashSet<(usize, [u32; 2])>;
+
+/// Rasterizes the sizes a settled resize needs ([`PartTextures::behind`]) on a background
+/// thread, into the process's cache ([`RasterCache`]), and asks for a frame when they are done:
+/// that frame uploads them ([`part_texture`]). Until then the parts are drawn from their
+/// textures at the old size, so the panel goes from the old images, scaled, to the exact ones
+/// at once (the user's check of 2026-12-02: the previews of a first open, used here before,
+/// showed the panel blurred for a second after a resize).
+#[cfg(not(target_arch = "wasm32"))]
+fn flush_behind(ctx: &egui::Context) {
+    let behind = ctx.data_mut(|d| {
+        std::mem::take(
+            &mut d
+                .get_temp_mut_or_default::<PartTextures>(PartTextures::id())
+                .behind,
+        )
+    });
+    let jobs: Vec<_> = {
+        let mut set = BEHIND.lock().unwrap_or_else(|e| e.into_inner());
+        behind
+            .into_iter()
+            .filter(|(svg, size)| set.insert((svg.as_ptr() as usize, *size)))
+            .map(|(svg, size)| (svg, size, true))
+            .collect()
+    };
+    if jobs.is_empty() {
+        return;
+    }
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        raster_all(&jobs, threads);
+        let mut set = BEHIND.lock().unwrap_or_else(|e| e.into_inner());
+        for (svg, size, _) in &jobs {
+            set.remove(&(svg.as_ptr() as usize, *size));
+        }
+        drop(set);
+        ctx.request_repaint();
+    });
+}
+
 /// [`flush_part_textures`] on all the CPU's cores, with previews (`PREVIEW_DENSITY`).
 #[cfg(not(target_arch = "wasm32"))]
 fn flush_threads(ctx: &egui::Context, pending: Vec<PendingTexture>) {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    // Previews when many parts are missing at once (the start, the end of a resize), not for
+    // Previews when many parts are missing at once (a window's start; the end of a resize
+    // rasterizes behind the old textures, `flush_behind`), not for
     // a part or two (a piece of the logo fading in). Where there are no threads (a browser)
     // there is no background refinement either.
     let preview = threads > 1
@@ -954,13 +1114,27 @@ fn flush_threads(ctx: &egui::Context, pending: Vec<PendingTexture>) {
         .iter()
         .map(|p| (p.svg, p.preview.filter(|_| preview).unwrap_or(p.size)))
         .collect();
+    // a full size the process has needs no preview (another window rasterized it); a preview
+    // is not kept in the process's cache
+    let now: Vec<_> = now
+        .into_iter()
+        .zip(&pending)
+        .map(|((svg, size), p)| {
+            if cached_raster(p.svg, p.size).is_some() {
+                (p.svg, p.size, true)
+            } else {
+                (svg, size, size == p.size)
+            }
+        })
+        .collect();
     let images = raster_all(&now, threads);
     let mut later = Vec::new();
-    for (mut p, image) in pending.into_iter().zip(images) {
+    for ((mut p, image), job) in pending.into_iter().zip(images).zip(&now) {
         if let Some(image) = image {
             p.handle.set(image, p.options);
         }
-        if preview && p.preview.is_some() {
+        // the full size follows a preview (not a full size the frame took from the cache)
+        if job.1 != p.size {
             later.push(p);
         }
     }
@@ -970,7 +1144,7 @@ fn flush_threads(ctx: &egui::Context, pending: Vec<PendingTexture>) {
     // the full sizes, on a background thread; a texture dropped meanwhile is set for nothing
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        let jobs: Vec<_> = later.iter().map(|p| (p.svg, p.size)).collect();
+        let jobs: Vec<_> = later.iter().map(|p| (p.svg, p.size, true)).collect();
         let images = raster_all(&jobs, threads);
         for (mut p, image) in later.into_iter().zip(images) {
             if let Some(image) = image {
@@ -1019,6 +1193,11 @@ pub(crate) fn part_texture(
         t.get(&key, pass)
             .or_else(|| resizing.then(|| t.last_size(key.0, pass)).flatten())
     });
+    // the process's image of this size is drawn (kept, [`RasterCache`])
+    #[cfg(not(target_arch = "wasm32"))]
+    if found.is_some() && !resizing {
+        drawn_raster(svg, [key.1, key.2]);
+    }
     // the web page: a size still waiting for its slice is drawn from the last rasterized one
     #[cfg(target_arch = "wasm32")]
     let found = found.map(|f| {
@@ -1031,7 +1210,7 @@ pub(crate) fn part_texture(
             }
         })
     });
-    if found.is_some() || first {
+    if found.is_some() {
         return found;
     }
     // A rect too big (a frame drawn before the window settles, a huge window, a high density)
@@ -1042,6 +1221,46 @@ pub(crate) fn part_texture(
         Some(egui::load::SizeHint::Size { width, height, .. }) => [width, height],
         _ => [pixels.x.max(1.0) as u32, pixels.y.max(1.0) as u32],
     };
+    // An image the process has already (another window's, an editor opened before): uploaded
+    // at once, the first frame too, so a window opened again is complete from its first frame.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(image) = cached_raster(svg, size) {
+        let handle = ctx.load_texture(uri, (*image).clone(), options);
+        let texture = egui::load::SizedTexture::new(handle.id(), pixels);
+        ctx.data_mut(|d| {
+            let t = d.get_temp_mut_or_default::<PartTextures>(PartTextures::id());
+            t.map.insert(
+                key,
+                PartTexture {
+                    handle,
+                    source_size: pixels,
+                    used: pass,
+                },
+            );
+            t.latest.insert(key.0, (key.1, key.2));
+        });
+        return Some(texture);
+    }
+    if first {
+        return None;
+    }
+    // A resize settled within [`BEHIND_S`] (not for a screenshot, which takes the exact sizes
+    // at once): the part is drawn from its texture at the old size until the new size,
+    // rasterized behind it, is in the process's cache; no placeholder and no preview.
+    #[cfg(not(target_arch = "wasm32"))]
+    if now - until < BEHIND_S && !ctx.data(|d| d.get_temp(no_preview_id()).unwrap_or(false)) {
+        let old = ctx.data_mut(|d| {
+            let t = d.get_temp_mut_or_default::<PartTextures>(PartTextures::id());
+            let old = t.last_size(key.0, pass);
+            if old.is_some() {
+                t.behind.push((svg, size));
+            }
+            old
+        });
+        if old.is_some() {
+            return old;
+        }
+    }
     // dense: a preview at PREVIEW_DENSITY first (`flush_part_textures`)
     let preview = (size[0] as f32 > 1.25 * PREVIEW_DENSITY * units.x).then(|| {
         let p = (units * PREVIEW_DENSITY).round();
@@ -1079,6 +1298,54 @@ pub(crate) fn part_texture(
         texture
     });
     Some(shown)
+}
+
+/// The resize tracking of a window that draws parts ([`App::track_resize`]; the effect plugins'
+/// editors, `fx_view`, task-351): the scale in pixels per panel pixel last drawn at and the egui
+/// time until which a change of it counts as a resize in progress ([`RESIZE_SETTLE_S`]). While
+/// it goes on, a part missing at the new size is drawn from its texture at the old size
+/// ([`part_texture`]), and the frame after the settling rasterizes the new size; the window's
+/// first frame rasterizes nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct ResizeTrack {
+    pub last_px_scale: Option<f32>,
+    pub until: f64,
+}
+
+impl Default for ResizeTrack {
+    fn default() -> Self {
+        ResizeTrack {
+            last_px_scale: None,
+            until: f64::NEG_INFINITY,
+        }
+    }
+}
+
+impl ResizeTrack {
+    /// A frame drawing the parts at `px_scale` at egui time `now` (`shot`: a screenshot, which
+    /// takes the parts at their full size, no preview): notes it for [`part_texture`] and asks
+    /// for the frames the settling needs.
+    pub fn frame(&mut self, ctx: &egui::Context, px_scale: f32, now: f64, shot: bool) {
+        let first = self.last_px_scale.is_none();
+        if self
+            .last_px_scale
+            .is_some_and(|s| (s - px_scale).abs() > 1e-4)
+        {
+            self.until = now + RESIZE_SETTLE_S;
+        }
+        self.last_px_scale = Some(px_scale);
+        let until = self.until;
+        ctx.data_mut(|d| {
+            d.insert_temp(resize_id(), until);
+            d.insert_temp(first_frame_id(), first);
+            d.insert_temp(no_preview_id(), shot);
+        });
+        if first {
+            ctx.request_repaint();
+        } else if now < until {
+            ctx.request_repaint_after(Duration::from_secs_f64(until - now));
+        }
+    }
 }
 
 /// The id under which `App::show` keeps the egui time a resize counts as going on until.
@@ -1437,27 +1704,14 @@ impl App {
     /// filtered parts at that size took seconds. It draws the desk only and asks for the next
     /// frame at once.
     fn track_resize(&mut self, ctx: &egui::Context, px_scale: f32, now: f64) {
-        let first = self.last_px_scale.is_none();
-        if self
-            .last_px_scale
-            .is_some_and(|s| (s - px_scale).abs() > 1e-4)
-        {
-            self.resize_until = now + RESIZE_SETTLE_S;
-        }
-        self.last_px_scale = Some(px_scale);
-        let until = self.resize_until;
         let shot = self.shot.is_some();
-        ctx.data_mut(|d| {
-            d.insert_temp(resize_id(), until);
-            d.insert_temp(first_frame_id(), first);
-            // a screenshot takes the parts at their full size, no preview
-            d.insert_temp(no_preview_id(), shot);
-        });
-        if first {
-            ctx.request_repaint();
-        } else if now < until {
-            ctx.request_repaint_after(Duration::from_secs_f64(until - now));
-        }
+        let mut t = ResizeTrack {
+            last_px_scale: self.last_px_scale,
+            until: self.resize_until,
+        };
+        t.frame(ctx, px_scale, now, shot);
+        self.last_px_scale = t.last_px_scale;
+        self.resize_until = t.until;
     }
 
     /// The Edit menu's keys: Ctrl/Cmd+Z and +D, and egui's Cut, Copy and Paste events

@@ -73,7 +73,9 @@ and Windows.
 ## The plugin
 
 OpenRB-338 also comes as an instrument plugin in the VST 3 format (`OpenRB-338.vst3`), with the
-same engine and panel inside a DAW. Quick start step 2 installs it;
+same engine and panel inside a DAW, and ReBirth's four effects come as effect plugins of their own
+in the same bundle (OpenRB-338 PCF, Distortion, Delay and Compressor). Quick start step 2
+installs it;
 [docs/plugin_usage.md](docs/plugin_usage.md) is the guide to its modes and MIDI mappings (also
 in the plugin: Help > Plugin Usage), and docs/plugin.md describes how it works.
 

@@ -230,6 +230,123 @@ impl Resampler {
     }
 }
 
+/// A stereo f32 stream from one rate to another, for the effect plugins (task-351): the host's
+/// input to the engine's 44.1 kHz and the engine's output back, with [`Resampler`]'s kernel
+/// (the same windowed sinc, cutoff and widths, [`weights`]).
+///
+/// Output frame `k` is the input signal at input position `k * from / to - W` (`W` the
+/// kernel's half width in input frames), from the `2W` input frames around it; input frames
+/// before the first are silence. So output frame `k` needs the input frames up to
+/// `floor(k * from / to)`: [`Converter::pull`] gives it once they have been pushed. Everything
+/// is f64 and depends on the frame indices only.
+pub struct Converter {
+    /// Input frames per output frame, `num / den`, reduced.
+    num: u64,
+    den: u64,
+    half: usize,
+    cutoff: f64,
+    table: Option<Box<[f64]>>,
+    scratch: Box<[f64]>,
+    /// The next output frame's position, `pos + rem / den` input frames, before the delay.
+    pos: i64,
+    rem: u64,
+    ring: Box<[[f32; 2]]>,
+    mask: usize,
+    /// The next input frame to be pushed.
+    next: i64,
+}
+
+impl Converter {
+    /// A converter from rate `from` to rate `to`.
+    pub fn new(from: u32, to: u32) -> Converter {
+        let (from, to) = (from.max(1) as u64, to.max(1) as u64);
+        let g = gcd(from, to);
+        let (num, den) = (from / g, to / g);
+        // the cutoff falls to the output's Nyquist frequency when the output is the slower,
+        // and the kernel widens with it (as `Resampler::new`)
+        let ratio = num as f64 / den as f64;
+        let scale = if ratio > 1.0 { 1.0 / ratio } else { 1.0 };
+        let half = (HALF as f64 / scale).ceil() as usize;
+        let cutoff = CUTOFF * scale;
+        // the kernel and the frames a host call or an engine block pushes before a pull
+        let cap = (2 * half + 8 * BLOCK + 2 * (ratio.ceil() as usize)).next_power_of_two();
+        let table = (den <= MAX_TABLE_PHASES).then(|| {
+            let mut t = vec![0.0; den as usize * 2 * half];
+            for (p, w) in t.chunks_mut(2 * half).enumerate() {
+                weights(den, half, cutoff, p as u64, w);
+            }
+            t.into_boxed_slice()
+        });
+        Converter {
+            num,
+            den,
+            half,
+            cutoff,
+            table,
+            scratch: vec![0.0; 2 * half].into_boxed_slice(),
+            pos: 0,
+            rem: 0,
+            ring: vec![[0.0; 2]; cap].into_boxed_slice(),
+            mask: cap - 1,
+            next: 0,
+        }
+    }
+
+    /// The kernel's half width `W` in input frames: the converter's delay.
+    pub fn half(&self) -> usize {
+        self.half
+    }
+
+    /// The input frames held at most between pulls (the ring's size less the kernel).
+    pub fn capacity(&self) -> usize {
+        self.ring.len() - 2 * self.half
+    }
+
+    /// The next input frame.
+    pub fn push(&mut self, x: [f32; 2]) {
+        self.ring[self.next as usize & self.mask] = x;
+        self.next += 1;
+    }
+
+    /// The next output frame, once the input frames it needs have been pushed.
+    pub fn pull(&mut self) -> Option<[f32; 2]> {
+        if self.pos >= self.next {
+            return None;
+        }
+        let first = self.pos - 2 * self.half as i64 + 1;
+        let n = 2 * self.half;
+        let w: &[f64] = match &self.table {
+            Some(t) => {
+                let p = self.rem as usize;
+                &t[p * n..(p + 1) * n]
+            }
+            None => {
+                weights(
+                    self.den,
+                    self.half,
+                    self.cutoff,
+                    self.rem,
+                    &mut self.scratch,
+                );
+                &self.scratch
+            }
+        };
+        let (mut sl, mut sr) = (0.0f64, 0.0f64);
+        for (i, &k) in w.iter().enumerate() {
+            let f = first + i as i64;
+            if f >= 0 {
+                let [a, b] = self.ring[f as usize & self.mask];
+                sl += k * a as f64;
+                sr += k * b as f64;
+            }
+        }
+        self.rem += self.num;
+        self.pos += (self.rem / self.den) as i64;
+        self.rem %= self.den;
+        Some([sl as f32, sr as f32])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

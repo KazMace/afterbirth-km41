@@ -127,6 +127,26 @@ Besides its main output, **Mix**, the plugin has four stereo outputs, one per de
 2. Play the pattern notes of a section, 0 to 31, from a keyboard on that section's channel (a MIDI-learned pad row also works). The pattern changes at once, in time, and stays until the next note.
 3. Record the notes into a MIDI clip to keep the performance: the clip, not automation, is the record.
 
+## 8. The effect plugins
+
+The bundle also holds ReBirth's four effects as effect plugins of their own: **OpenRB-338 PCF**, **OpenRB-338 Distortion**, **OpenRB-338 Delay** and **OpenRB-338 Compressor**. Put them on any track, in any order, with other effects between them: for example the 303-1 output, a DAW EQ, then OpenRB-338 PCF, then OpenRB-338 Delay. Each shows its section of the ReBirth panel; Help > About is in its menu.
+
+- **Sound.** The same engine as the instrument, at 44.1 kHz (resampled at other host rates). The PCF, the Distortion and the Compressor process each side on its own; on a device output (the same signal on both sides) each sounds as the instrument's own effect.
+- **The Delay is a send effect**, as ReBirth's: it outputs only the echoes, no dry signal. Put it on a bus (an FX or return track) and send tracks to it; the send's level is how much goes into the delay (left and right mixed to mono), as a channel's DELAY knob in ReBirth, and the echoes come out where the Delay's Pan puts them. A send at 0 dB is the DELAY knob at full.
+- **Host sync.** The PCF's rhythm and the Delay's time follow the host's tempo and position. When the host is stopped they run on at the tempo.
+- **Latency.** 64 samples at 44.1 kHz, the resampler's delay at other rates; the host compensates.
+
+**ReBirth's chain in the DAW.**
+1. Load the song in OpenRB-338 and turn its effects off there: the compressor and PCF selectors off, every channel's distortion off, the delay off. In Options > Output Routing uncheck the four devices under "To Mix-L/R".
+2. Give each device output a track with, in this order, OpenRB-338 Distortion, OpenRB-338 PCF and OpenRB-338 Compressor where the song uses them, set as in the song.
+3. Set the channel's level and pan on the track's fader and pan.
+4. Put one OpenRB-338 Delay on a bus track to the master and send each device track to it after the fader and pan (a post-fader send), at the channel's DELAY level: in ReBirth the four channels share one delay, and the echoes follow the delay's pan, not the channel's.
+5. Put OpenRB-338 Compressor on the master bus for ReBirth's master compressor, with **Options > Stereo Link** on, and the master level on the master fader.
+
+- **Stereo Link (the Compressor's Options menu).** On: one detector over both sides and one gain for both, as ReBirth's master compressor; use it on the master bus. Off (the default): each side on its own, as ReBirth's compressor on a mixer channel. It is a host parameter too, Compressor Stereo Link, saved with the project.
+- **The window** can be resized like the instrument's: drag the grip on the section's bottom right corner, or the window's edge. The size is saved with the project.
+- **What differs from ReBirth.** The DAW's fader and pan curves are not ReBirth's (in REAPER, the project pan mode "REAPER 3.x balance" with a 0 dB pan law gives ReBirth's gains). A changed setting may take effect up to 23 ms apart from ReBirth, and the PCF settles differently in the first two seconds after a start. The delay is fed after the pan, as in ReBirth's Vintage sound model.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/steinberg/VST_Compatible_Logo_Steinberg_negative.svg">
   <img src="../assets/steinberg/VST_Compatible_Logo_Steinberg.svg" alt="VST Compatible" width="120">
