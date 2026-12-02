@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@agent-complex'
 created_date: '2026-12-02T17:05:00Z'
-updated_date: '2026-12-02T18:09:00Z'
+updated_date: '2026-12-02T18:32:00Z'
 labels:
   - ui
 milestone: m-6
@@ -121,6 +121,8 @@ Review round 1 (2026-12-02, the supervisor's send-back), what was done:
    - "WebGPU gives at least 8192" is tagged [C] for Brave (observed with ?max-texture=2048) and [G] in general.
 - Criterion notes, restated: the "tablet" check was the phone AVD resized with `adb shell wm size 2160x3840` and `wm density 560` (DPR 3.5), because no tablet AVD exists. The plugin was not screenshotted, because it has no screenshot tool. Its code is isolated from the change: web.rs is built for wasm32 only, and the new web_renderer functions are not called natively.
 - Criterion 2 stays checked as it is (the supervisor's instruction): the user's word on the phone comes after the deploy.
+
+Supervisor, 2026-12-02: the user accepted the tablet check as done (the phone AVD resized with wm size 2160x3840 and density 560, DPR 3.5), answering "accept" to the supervisor's recommendation. The user's check on the real phone follows the deploy of b548bc6.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
