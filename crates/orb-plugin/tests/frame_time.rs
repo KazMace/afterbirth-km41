@@ -265,6 +265,39 @@ fn drawn(
     (pixels, blank)
 }
 
+/// Draws frames at `s` until the window's images are final: no background rasterization in
+/// flight before a frame ([`orb_ui::app::background_rasters`]: its images are set or in the
+/// process's cache) nor after it (the frame started none), no placeholder, and the same images as
+/// the frame before. Each frame is pushed to `got`. Waits by that count, not by time: a slow
+/// machine takes more frames, with the same images (task-359). `limit` bounds the wait (a hang is a
+/// failure, not a pass).
+fn until_final(
+    frame: &mut dyn FnMut(Vec2) -> (usize, usize),
+    s: Vec2,
+    got: &mut Vec<(usize, usize)>,
+    what: &str,
+) {
+    let limit = Instant::now() + std::time::Duration::from_secs(300);
+    loop {
+        // none in flight before the frame, and none it started
+        let before = orb_ui::app::background_rasters() == 0;
+        let d = frame(s);
+        let idle = before && orb_ui::app::background_rasters() == 0;
+        let same = got.last() == Some(&d);
+        got.push(d);
+        if idle && same && d.1 == 0 {
+            return;
+        }
+        assert!(
+            Instant::now() < limit,
+            "{what}: the images never settled: {got:?}"
+        );
+        if !idle {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+}
+
 /// The user's check of 2026-12-02 (a recording of REAPER's FX window dragged larger: the
 /// Delay's panel sharp during the drag, then blurred for a second after the release, then
 /// sharp): a host resizes the window by a series of sizes, a frame each (REAPER's window edge:
@@ -274,6 +307,12 @@ fn drawn(
 /// A frame's pixels are [`drawn`]'s: each mesh's texture capped at the pixels it covers.
 /// For the Delay's editor and the instrument's, each at sizes no other test draws (the
 /// process's cache is shared).
+///
+/// A slow machine (task-359: the CI's Linux runner, where the instrument's 427 parts took
+/// longer than the 2 s of egui time after which the old textures gave way to previews): the
+/// background rasterization is held for [`HELD_FRAMES`] frames after the stop (4 s of egui time),
+/// then let go; the test waits for it by count, not by time, so it draws the same frames on
+/// any machine.
 #[test]
 fn a_host_resize_never_draws_coarser_after_it_stops() {
     let p = Arc::new(FxParams::new(Effect::Delay));
@@ -296,37 +335,30 @@ fn a_host_resize_never_draws_coarser_after_it_stops() {
         egui_extras::install_image_loaders(&ctx);
         let mut sizes = Default::default();
         let mut t = 0.0;
-        let mut frame = |t: &mut f64, s: Vec2| {
-            *t += 1.0 / 60.0;
-            let o = ctx.run_ui(raw(s, *t), |ui| draw(ui));
-            let d = drawn(o, &ctx, &mut sizes);
-            std::thread::sleep(std::time::Duration::from_millis(4));
-            d
+        let mut frame = |s: Vec2| {
+            t += 1.0 / 60.0;
+            let o = ctx.run_ui(raw(s, t), |ui| draw(ui));
+            drawn(o, &ctx, &mut sizes)
         };
         // opened and settled: every part at its exact size (the previews refined)
-        let mut last = (0, 1);
-        for _ in 0..600 {
-            let d = frame(&mut t, start);
-            if d.1 == 0 && d == last {
-                break;
-            }
-            last = d;
-        }
+        until_final(&mut frame, start, &mut Vec::new(), name);
         // the drag: 40 sizes, growing
         let mut end = start;
         for k in 1..=40 {
             end = start + step * k as f32;
-            frame(&mut t, end);
+            frame(end);
         }
-        // the stop: frames at the end size until the images stop changing
-        let mut got = Vec::new();
-        for _ in 0..600 {
-            got.push(frame(&mut t, end));
-            let n = got.len();
-            if n > 60 && got[n - 30..].iter().all(|d| *d == got[n - 1]) {
-                break;
-            }
-        }
+        // the stop, on a slow machine: the exact sizes come after HELD_FRAMES frames
+        orb_ui::app::hold_background_rasters(true);
+        let mut got: Vec<_> = (0..HELD_FRAMES).map(|_| frame(end)).collect();
+        orb_ui::app::hold_background_rasters(false);
+        until_final(&mut frame, end, &mut got, name);
+        eprintln!(
+            "RESIZE {name}: {} frames after the stop, pixels {} at the stop, {} at the end",
+            got.len(),
+            got[0].0,
+            got.last().unwrap().0
+        );
         for (i, w) in got.windows(2).enumerate() {
             // a part's exact size may differ by a pixel between two frames (its rect's rounding):
             // 0.5%; a preview is many times coarser (1 pixel per panel pixel)
@@ -347,3 +379,8 @@ fn a_host_resize_never_draws_coarser_after_it_stops() {
         );
     }
 }
+
+/// The frames [`a_host_resize_never_draws_coarser_after_it_stops`] draws after the stop before
+/// the background rasterization starts: 4 s of egui time (1/60 s a frame), more than a resize's
+/// settling and the 2 s after which the old textures gave way to previews before task-359.
+const HELD_FRAMES: usize = 240;

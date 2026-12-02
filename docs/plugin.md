@@ -2258,16 +2258,34 @@ rasterized as previews first and at their full size on a background thread after
 host's last size starting a new resize, not the cache, not the pixel density: the same in the
 instrument (427 parts; task-179 meant the previews for the end of a resize too) and the same
 for REAPER's window edge and the grip, which both reach the editor as a new window size. Now,
-for 2 s after a resize settles (`BEHIND_S`; not for a screenshot), a part missing at its size
-is drawn from its texture at the old size, scaled, while the exact size is rasterized on a
-background thread into the process's cache (`flush_behind`); the frame after it is done
-uploads it. The panel goes from the old images to the exact ones, with no preview and no
-placeholder in between. The web page, without threads, keeps its own path (task-172).
+after a resize settles (not for a screenshot), a part missing at its size is drawn from its
+texture at the old size, scaled, while the exact size is rasterized on a background thread
+into the process's cache (`flush_behind`); the frame after it is done uploads it. The panel
+goes from the old images to the exact ones, with no preview and no placeholder in between. The
+web page, without threads, keeps its own path (task-172).
+
+This lasts until the exact sizes are there, however long they take (task-359,
+`PartTextures::settle`): from a resize on, until a frame draws every part from a texture of its
+size. Before, it lasted 2 s of egui time after the settling (`BEHIND_S`), and on CI's Linux
+runner (run 46906170096) the instrument's 427 parts took longer: 138 frames after the stop
+(0.3 s settling + 2 s at 60 frames a second) the parts still waiting fell back to the previews.
+The bounds are not times: a part with no texture kept (none drawn for `PART_TEXTURE_FRAMES`
+frames) or whose size failed to rasterize takes the normal path. A part drawn at several sizes
+(the same SVG at a few rect roundings, a knob drawn many times) draws, of its kept sizes, the
+sharpest at the size it wants (`PartTextures::best_old`: the most pixels up to it), not the
+size of the SVG rasterized last, which jumped between the instances as their sizes came in and
+made some coarser for a frame (0.5% of the instrument's pixels, 1 run in 50 here).
+
 `tests/frame_time.rs` `a_host_resize_never_draws_coarser_after_it_stops` drives the sizes of a
 host's drag and a stop for the Delay and the instrument, a frame each, and requires that after
 the stop the images drawn never get coarser (each mesh's texture pixels, capped at the pixels
 it covers; 0.5% for a part's one-pixel rounding) and none is a placeholder, until the exact
-size replaces them; with the previews it fails 17 frames after the stop (0.3 s).
+size replaces them; with the previews it fails 17 frames after the stop (0.3 s). The test
+simulates a slow machine on any machine by holding the background rasterization
+(`hold_background_rasters`) for 240 frames after the stop (4 s of egui time); it then waits for
+it by count (`background_rasters`), not by time. With `BEHIND_S` it fails at frame 138, as CI
+did. A background rasterization that panics is counted out and marks its sizes failed (drop
+guards), so the settling still ends (`tests/resize_panic.rs`, with `panic_background_rasters`).
 
 And the rasterized images outlive the window: `orb_ui::app`'s process-wide cache
 (`RasterCache`), shared by every editor and instance in the host process (the four effects and
