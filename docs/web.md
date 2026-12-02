@@ -465,11 +465,12 @@ from the desktop app is in `docs/ui_spec.md` section 26.
   (`#orb-error`) with the message and a Reload button. The module is dead after it (wasm32
   aborts). `?debug-panic` in the page's URL panics in the first frame (the box's check).
 - **For checks.** `window.orbState()` (from the module's `state()`) returns what the last frame
-  saw: the context's state and rate, the engine's frames, tick, play state and generation, the
-  commands not shown yet, the song's kit, the status line, the number of errors, the worklet's
-  statistics (`quanta`, `maxGapMs`, `dead`), Chrome's `playbackStats` (underruns) and whether
-  the loading screen is gone. `window.orbSuspendAudio()` suspends the context, as a browser does
-  before the first gesture, so a check can see the next click or key press resume it.
+  saw: the context's state and rate, the renderer (section 7.7), the engine's frames, tick,
+  play state and generation, the commands not shown yet, the song's kit, the status line, the
+  number of errors, the worklet's statistics (`quanta`, `maxGapMs`, `dead`), Chrome's
+  `playbackStats` (underruns) and whether the loading screen is gone.
+  `window.orbSuspendAudio()` suspends the context, as a browser does before the first gesture,
+  so a check can see the next click or key press resume it.
 - **Loading.** `index.html` covers the page with an opaque loading screen (`#orb-loading`) that
   takes every click: it shows the download of the page's module with a bar (a streamed `fetch`
   of `orb_web_bg.wasm`, given to wasm-bindgen's `init`), then "Starting", then the app's steps
@@ -629,6 +630,86 @@ views only, cookieless, in the web app's own dashboard https://openrb338-web.goa
 page's only third-party request besides raw.githubusercontent.com (the collections). It loads
 async in the `<head>`, so it does not hold up the loading screen; if it fails (offline,
 blocked, localhost) nothing else changes.
+
+### 7.7 The renderer: WebGPU, else WebGL2 (task-360)
+
+eframe 0.37 draws the page with wgpu 30 (`eframe::WebOptions::default()`, renderer `Wgpu`).
+egui-wgpu 0.37's default setup asks for `PRIMARY | GL`, which on the web is WebGPU and WebGL2
+(wgpu's `webgl` feature is on: egui-wgpu's default features), and creates the instance with
+`wgpu::util::new_instance_with_webgpu_detection` (`WgpuSetup::new_instance`, egui-wgpu
+`src/setup.rs`): when `navigator.gpu` is missing, or `navigator.gpu.requestAdapter()` gives
+no adapter (wgpu `src/util/init.rs`, `is_browser_webgpu_supported`), WebGPU is dropped and
+the page draws with WebGL2. So a browser with `navigator.gpu` but no adapter falls back by
+itself; the page needs no check of its own.
+
+- **`?webgl`** in the page's URL asks wgpu for its GL backend only (WebGL2), on a browser
+  that has WebGPU (`web_renderer::webgl_param`).
+- **The renderer in use** is logged at the start (`OpenRB-338: renderer: wgpu BACKEND TYPE
+  NAME`) and is `renderer` in `window.orbState()`: `BrowserWebGpu Other ` (Brave gives
+  WebGPU no adapter name) or `Gl Other Brave`.
+- **No renderer at all** (neither WebGPU nor WebGL2: hardware acceleration off, WebGL
+  disabled) fails eframe's start; when eframe's error is wgpu's "Failed to create surface for
+  any enabled backend" (no context for the canvas) or "No suitable graphics adapter found"
+  (no adapter), the page's error box says "this browser cannot draw the panel: it gives the
+  page neither WebGPU nor WebGL2 (is hardware acceleration off?)" with eframe's error under
+  it; any other start error shows as "the page could not start its renderer: ERROR"
+  (`web_renderer::start_error`). Never a blank page.
+- **A lost WebGL context** (the browser's GPU process crashed or was reset) is not recovered
+  by wgpu's GL backend or eframe: the canvas would stay empty. `index.html` listens for
+  `webglcontextlost` on the canvas and shows the error box ("The browser lost the page's
+  graphics (its GPU process stopped or was reset), so the panel cannot be drawn. Reload the
+  page to start again."), removing the loading screen if it is still up. A lost WebGPU device
+  has no such handler: egui-wgpu owns the device and the page stays dark (not seen yet;
+  task-363).
+
+**The Android Emulator report (2026-12-02).** The user's first Android test (Android Emulator,
+Medium Phone API 37, arm64, Chrome 145) showed a dark empty page after the loading screen, and
+Chrome's console "No available adapters.". The task guessed that the page had no WebGL2
+fallback; that is refuted (checked over DevTools, `adb forward tcp:9222
+localabstract:chrome_devtools_remote`):
+- `navigator.gpu` exists, `requestAdapter()` gives `null` ("No available adapters." is
+  Chrome's warning for it), and the page's canvas holds a `webgl2` context: wgpu's adapter is
+  `Gl Cpu Android Emulator OpenGL ES Translator (ANGLE (Google, Vulkan 1.3.0 (SwiftShader
+  Device ...)))`. In 35 s the page drew 39 frames (39 `blitFramebuffer` to the canvas, 17,524
+  `drawElementsInstanced`) with no WebGL error, the loading screen went away, and a tap then
+  Space played the song (`orbState`: context running, frames advancing, no errors).
+- Yet nothing of it shows: with the page's background set to red the whole page is red, so
+  the canvas is never composited. A WebGL2 canvas of a test script, cleared to green, does not
+  show either, while a 2D canvas beside it does. The emulator's Chrome composites no WebGL
+  canvas: the emulator's log says "API level 37 requires GLES 3.1, forcing software rendering
+  for GLES" (`gles_mode_selected:swangle`), although chrome://gpu reports WebGL and WebGPU as
+  hardware accelerated.
+- So with the emulator's default GPU mode (SwiftShader, forced on API 37) the blank page is
+  the emulator's, not the page's; the page cannot detect a canvas the browser does not composite
+  (its own WebGL calls and read-backs all succeed).
+- **With `-gpu host`** (`emulator -avd Medium_Phone_API_37.0 -gpu host -no-snapshot-save`,
+  `gles_mode_selected:host`) Chrome draws WebGL and the page. WebGPU still has no adapter, and
+  wgpu picks WebGL2: `Gl IntegratedGpu Android Emulator OpenGL ES Translator (Apple M1 Pro)`.
+  The user ran webglsamples.org/aquarium there; over DevTools `webgl` gave "WebGL 1.0 (OpenGL
+  ES 2.0 Chromium)" and `webgl2` "WebGL 2.0 (OpenGL ES 3.0 Chromium)" on that renderer, neither
+  lost, and the page (main, 2026-12-02) drew the whole panel (checked by the supervisor).
+- **Right after a cold start into host mode** Chrome's GPU process can abort on every WebGL
+  context (logcat: `[FATAL:ui/gl/gl_version_info.cc:73] Chrome runs only on top of OpenGL ES
+  through either ANGLE or native: VERSION = `, thread CrGpuMain); after three such crashes the
+  system killed Chrome's browser process (signal 9). Then a test page's WebGL2 context is lost
+  at once and nothing WebGL shows; the page shows the context-lost error box, or, once Chrome
+  gives no WebGL2 context, the start error box. In the supervisor's boot this stopped after
+  Chrome restarted. In two later boots (task-360's checks, 19:04 to 19:20) it went on through
+  every restart of Chrome (`am force-stop com.android.chrome`, five in all), two aborts per
+  start, with current main's page too (its start error box once).
+- **Unexplained:** in those boots task-360's page loaded on WebGL2 (`Gl IntegratedGpu ...
+  (Apple M1 Pro)`), its context not lost (`isContextLost()` false, the loading screen gone, no
+  error), yet the page stayed dark, and no context-lost event came. Whether that is the GPU
+  process restarted under the page or the page itself is not established; current main drew
+  the panel in the supervisor's boot, and the branch's drawing path is main's.
+- So the Android checks use the emulator with `-gpu host`, once WebGL works in its Chrome (a
+  WebGL sample page draws).
+
+Checked in Brave via the extension (it reports itself as Chrome 157; macOS, 2026-12-02): the
+default page draws with `BrowserWebGpu`, as before; `?webgl` draws with `Gl Other Brave`, and
+the two screenshots (1259x892) differ in 138 of 3,371,760 color bytes by more than 16 (JPEG
+noise; mean difference 0.008). With `?webgl`, `WEBGL_lose_context.loseContext()` on the
+page's canvas shows the context-lost error box.
 
 ## 8. The collection index: `orb web-index` (task-173)
 

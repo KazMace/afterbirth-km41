@@ -551,9 +551,20 @@ pub fn state() -> String {
         })
     });
     let frame = STATE.with_borrow(|s| s.clone());
+    let renderer = RENDERER.with_borrow(|s| {
+        if s.is_empty() {
+            "null".into()
+        } else {
+            js_sys::JSON::stringify(&s.as_str().into())
+                .ok()
+                .and_then(|j| j.as_string())
+                .unwrap_or_else(|| "null".into())
+        }
+    });
     format!(
-        "{{{},{},{}}}",
+        "{{{},\"renderer\":{},{},{}}}",
         ctx.unwrap_or_else(|| "\"context\":null".into()),
+        renderer,
         collection_state(),
         if frame.is_empty() {
             "\"frames\":null".into()
@@ -1042,6 +1053,8 @@ thread_local! {
     /// The audio output, open for the page's life.
     static OUTPUT: RefCell<Option<orb_player::web::WebOutput>> = const { RefCell::new(None) };
     static RUNNER: RefCell<Option<eframe::WebRunner>> = const { RefCell::new(None) };
+    /// wgpu's adapter: backend, device type and name (`state`'s `renderer`).
+    static RENDERER: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 /// Starts the page: the panel on `canvas`, the audio with the worklet module at `worklet_url`
@@ -1121,12 +1134,24 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, worklet_url: &str) -> Res
         orb_player::remote::Player::new(tables.clone(), samples.clone(), Box::new(out.transport()));
     OUTPUT.with_borrow_mut(|o| *o = Some(out));
     let link = crate::link::Link::with_port(Box::new(WebPort(player)), tables, samples.clone());
-    let options = eframe::WebOptions::default();
+    // WebGPU, else WebGL2 (egui-wgpu's default, `web_renderer`); `?webgl`: WebGL2 only
+    let mut options = eframe::WebOptions::default();
+    if crate::web_renderer::webgl_param(&search) {
+        let mut setup = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+        setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+        options.wgpu_options.wgpu_setup = eframe::egui_wgpu::WgpuSetup::CreateNew(setup);
+    }
     runner
         .start(
             canvas,
             options,
             Box::new(move |cc| {
+                if let Some(rs) = &cc.wgpu_render_state {
+                    let i = rs.adapter.get_info();
+                    let r = format!("{:?} {:?} {}", i.backend, i.device_type, i.name);
+                    web_sys::console::log_1(&format!("OpenRB-338: renderer: wgpu {r}").into());
+                    RENDERER.with_borrow_mut(|s| *s = r);
+                }
                 // always dark (task-127), as natively
                 cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
                 // the app's fonts only, as natively: eframe's fallback draws a glyph the fonts
@@ -1146,7 +1171,8 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, worklet_url: &str) -> Res
                 Ok(Box::new(app))
             }),
         )
-        .await?;
+        .await
+        .map_err(|e| JsValue::from_str(&crate::web_renderer::start_error(&js_text(e))))?;
     RUNNER.with_borrow_mut(|r| *r = Some(runner));
     Ok(())
 }
