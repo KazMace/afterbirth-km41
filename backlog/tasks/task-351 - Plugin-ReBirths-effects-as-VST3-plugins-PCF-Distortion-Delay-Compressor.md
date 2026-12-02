@@ -2,9 +2,10 @@
 id: TASK-351
 title: 'Plugin: ReBirth''s effects as VST3 plugins (PCF, Distortion, Delay, Compressor)'
 status: To Do
-assignee: []
+assignee:
+  - '@agent-complex'
 created_date: '2026-12-01T11:45:00Z'
-updated_date: '2026-12-01T11:51:00Z'
+updated_date: '2026-12-02T08:17:00Z'
 labels:
   - player
   - ui
