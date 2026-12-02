@@ -39,7 +39,8 @@
 //! set's values: entering it applies them, a change of the set is applied at the next block,
 //! and leaving it applies the parameters' latest values. While it runs, host notes, the
 //! Standard Mapping and parameter changes are ignored (the changes are kept for its end; the
-//! MIDI LED still counts the messages).
+//! MIDI LED still counts the messages). The preview also ignores Options > Output Routing
+//! (task-358): everything plays in the Mix, and the aux outputs are silent.
 //!
 //! # Host sync (task-198)
 //!
@@ -632,17 +633,43 @@ impl Blocks for Engine {
         self.audio.drain();
         self.modes();
         self.sync();
-        // task-300: Options > Output Routing, read before each block as the mode is
-        self.audio
-            .set_routing(OutputRouting::from_bits(self.shared.routing_bits()));
+        self.route();
         self.audio.render_call();
         self.blocks += 1;
         self.mapping.follow(self.audio.last_snapshot());
         BlockOut {
             main: self.audio.output(),
-            // enabled by `Core::new`
-            taps: self.audio.taps().unwrap_or(&[0.0; TAP_WIDTH * BLOCK]),
+            // enabled by `Core::new`; the preview's aux outputs are silent (task-358)
+            taps: match self.audio.taps() {
+                Some(t) if !self.preview => t,
+                _ => &[0.0; TAP_WIDTH * BLOCK],
+            },
         }
+    }
+}
+
+impl Engine {
+    /// Before a block, after [`Engine::modes`]: the routing it renders with (task-300:
+    /// Options > Output Routing, read before each block as the mode is). The preview ignores
+    /// it (task-358): every device in Mix-L/R and every drum instrument in its machine's bus,
+    /// as with every box checked; the routing itself (the document, `Shared`, the state) is
+    /// not changed. A channel the current song's last block left out of the Mix enters the
+    /// preview at its gains' targets ([`orb_engine::frame::Frame::snap_gains`]), not gliding
+    /// from the gains it froze (quirk Q-6). Outside the preview the routing applies as before,
+    /// so a channel out of the Mix freezes its gains where the preview left them.
+    fn route(&mut self) {
+        if !self.preview {
+            let r = OutputRouting::from_bits(self.shared.routing_bits());
+            self.audio.set_routing(r);
+            return;
+        }
+        let frame = &mut self.audio.current_mut().frame;
+        for c in 0..frame.routing.to_mix.len() {
+            if !frame.routing.to_mix[c] {
+                frame.snap_gains(c);
+            }
+        }
+        self.audio.set_routing(OutputRouting::default());
     }
 }
 
@@ -828,7 +855,8 @@ impl Core {
     /// [`Core::process_with`], and the aux outputs `aux` (task-256, task-300): each bus the
     /// host gave a buffer for gets its tap over the same frames as `l` and `r`, at the same
     /// latency; a `None` bus is skipped. `l` and `r` do not depend on `aux` (they do on the
-    /// routing, [`crate::instance::OrbParams::set_routing`]).
+    /// routing, [`crate::instance::OrbParams::set_routing`], outside the preview). The blocks
+    /// of the preview give every bus 0 (task-358).
     pub fn process_aux(
         &mut self,
         l: &mut [f32],

@@ -295,6 +295,9 @@ for editing patterns:
   selected is replaced at the next bar line, or at once by the clean start when the host
   plays in pattern mode); then the mode rules again.
 - Pattern step edits (pattern data, section 5) are the same in and out of the preview.
+- **Output Routing is ignored** (task-358, the user's decision of 2026-12-02): the preview is
+  heard on the Mix whatever the host does with the aux outputs (section 13.1). Details there,
+  "The preview".
 - File > Open and File > New during the preview load the song, set its values as parameters
   (through the host, as always) and make them the preview set, which the preview plays at
   once; outside the preview a load forgets the set (the next entry starts from the new song's
@@ -2009,6 +2012,47 @@ in `docs/rewire.md` section 4):
 - **The defaults**: with every box checked, the Mix and the four device outputs are bit-identical
   to task-256's (the corpus, `tests/outputs.rs`). The corpus renders (`Engine::render`) never
   compute the drum outputs: the export's render is unchanged.
+
+**The preview** (section 4.2; task-358, the user's decision of 2026-12-02) ignores the routing:
+with the routing set up for the aux outputs, the preview would otherwise be partly or wholly
+silent on the Mix, depending on the host (REAPER processes receives while stopped; an Ableton
+track fed from an aux output passes sound only with Monitor: In; a muted, missing or unwired
+aux track loses its device).
+- **During the preview** every block renders with every box checked (`OutputRouting::default()`,
+  given to the player instead of `Shared`'s bits by `Engine::route` in `src/core.rs`): every
+  device in Mix-L/R, every drum instrument in its machine's bus. The routing itself (the
+  document, `Shared`'s bits, the window, the state) is not changed.
+- **The aux outputs are silent** during the preview, all 26 of them: the blocks the preview
+  renders hand out zero taps (`next_block`), so the buses are exactly 0 at 44.1 kHz and through
+  the resampler, with the Mix's latency (the bus turns silent and back with the same block as
+  the Mix). Otherwise a setup that wires the aux outputs to tracks would hear each routed
+  device twice, dry in the Mix and through its track.
+- **Entering**: a channel out of Mix-L/R has frozen gains (Q-6, possibly from long ago, at an
+  old level or pan, or the 1e-6 of a song loaded while it was out). Before the preview's first
+  block, each channel the current song's last block rendered out of the Mix gets its L and R
+  gains snapped to their targets (`Frame::snap_gains`: f32 copies of `+0xA8`/`+0xA4` into
+  `+0xB0`/`+0xAC`, no arithmetic), the targets of the last mixer update (every 16 blocks, run
+  for every channel whatever the routing). So the channel enters at its current level and pan,
+  as a channel that stayed in the Mix holds them once its smoothing settled, and not gliding
+  from the stale gains; the next block's smoothing starts from there. It is deterministic: the
+  same block, the same values. A level or pan change of the preview set (applied before the
+  block, its target taken at the next mixer update) then glides as for any channel in the Mix.
+  The channels that were in the Mix keep their gains (a glide in progress goes on). A drum
+  instrument returns to its bus at once (its voices add into the bus from the first block).
+- **Leaving**: the routing applies again from the first block after the preview, as when a box
+  is unchecked: a channel out of the Mix freezes its gains where the preview left them (when
+  its box is checked later, it glides from those, Q-6), and a drum instrument leaves its bus at
+  once. The buses carry their taps again from that block.
+- **Outside the preview** nothing changes: the routing, the taps and the Mix are as before, and
+  the corpus and export renders never run the plugin's routing.
+- Tests: `tests/outputs.rs` (`the_preview_plays_everything_in_the_mix_and_silences_the_buses`:
+  the 303-1 and the 808 out of the Mix and three drum instruments out of their bus; the
+  preview's Mix is bit-identical to the default routing's and every bus is 0, at 44.1 and
+  48 kHz, and after the preview the buses and the routed Mix are back;
+  `a_device_out_of_the_mix_enters_the_preview_at_its_level`: the 303-1 out of the Mix while
+  its level goes from 100 to 40, then the preview: its gains are the targets at the entry and
+  the preview's Mix is within one LSB of a run that kept it in the Mix; after the preview it
+  is out again with its gains frozen). `src/frame/tests.rs` (`snapped_gains_are_the_targets`).
 
 **The state.** The boxes are saved in the `orb` object as `routing`, an object of the box's key
 to a bool: "mix.303-1", "mix.303-2", "mix.808", "mix.909", then each drum output's id

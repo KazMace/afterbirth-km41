@@ -1298,6 +1298,18 @@ impl Frame {
         }
     }
 
+    /// Not in the original (task-358, the plugin's preview): mixer channel c's L and R gains
+    /// jump to their targets, f32 copies of the last mixer update's (`+0xA8`, `+0xA4` into
+    /// `+0xB0`, `+0xAC`). A channel out of Mix-L/R keeps its gains frozen ([`OutputRouting`],
+    /// quirk Q-6); the plugin's preview, which puts every channel in the Mix, snaps them so
+    /// that the channel enters at its level and pan instead of gliding from stale gains. The
+    /// next block's smoothing then starts from the targets.
+    pub fn snap_gains(&mut self, c: usize) {
+        let ch = &mut self.state.channels[c];
+        ch.gain_l = ch.target_l;
+        ch.gain_r = ch.target_r;
+    }
+
     /// The mixer block `sub_10013444`: one block into the master buses `l` and `r`. A
     /// [`Fault`] ends it where the original's exception does, right after the faulting insert:
     /// the rest of the block (later channels, the send, the master) does not run.

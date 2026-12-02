@@ -806,7 +806,10 @@ See OB-8 for the unclean buffer.
 - **orb.** The plugin models it (task-300): a device unchecked under Options > Output Routing >
   To Mix-L/R skips the smoothing and the mix loop as here, so its gains freeze and glide back
   when it is checked again (`Frame::block_taps`, `docs/plugin.md` section 13.1). Not in the CLI
-  or the standalone app (no routing there).
+  or the standalone app (no routing there). The plugin's preview ignores the routing (task-358):
+  entering it, a channel that was out of the Mix has its gains snapped to their targets
+  (`Frame::snap_gains`), so it does not glide from the frozen gains; leaving it, the channel
+  freezes again where the preview left it.
 - **Home.** `docs/rewire.md` section 4.
 
 ### Q-7: a disabled ReWire Mix-L or Mix-R bus accumulates in a scratch [C]

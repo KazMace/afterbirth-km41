@@ -1792,6 +1792,33 @@ mod routing {
         }
     }
 
+    /// task-358: a channel's gains snapped to its targets (the plugin's preview entry) are the
+    /// targets exactly, and back in the Mix the channel plays as one whose gains start there;
+    /// the other channels and everything but the gains are untouched.
+    #[test]
+    fn snapped_gains_are_the_targets() {
+        for c in 0..4 {
+            let mut a = drum_engine(&[], &[]);
+            let before = a.frame.state.channels;
+            a.frame.snap_gains(c);
+            let ch = &a.frame.state.channels[c];
+            assert_eq!(
+                (ch.gain_l.to_bits(), ch.gain_r.to_bits()),
+                (ch.target_l.to_bits(), ch.target_r.to_bits())
+            );
+            for k in (0..4).filter(|&k| k != c) {
+                let (x, y) = (&a.frame.state.channels[k], &before[k]);
+                assert_eq!((x.gain_l, x.gain_r), (y.gain_l, y.gain_r));
+            }
+            // the same as setting the gains by hand
+            let mut b = drum_engine(&[], &[]);
+            let ch = &mut b.frame.state.channels[c];
+            (ch.gain_l, ch.gain_r) = (ch.target_l, ch.target_r);
+            let (ra, rb) = (run(&mut a, true), run(&mut b, true));
+            assert_eq!((ra.l, ra.r, ra.gains), (rb.l, rb.r, rb.gains));
+        }
+    }
+
     #[test]
     fn the_routing_bits_follow_the_tap_order() {
         let d = OutputRouting::default();
