@@ -654,6 +654,43 @@ itself; the page needs no check of its own.
   page neither WebGPU nor WebGL2 (is hardware acceleration off?)" with eframe's error under
   it; any other start error shows as "the page could not start its renderer: ERROR"
   (`web_renderer::start_error`). Never a blank page.
+- **The texture limit (task-362).** egui-wgpu 0.37 asks every device for
+  `max_texture_dimension_2d` 8192 (`WgpuSetupCreateNew::without_display_handle`, src/setup.rs,
+  over `downlevel_webgl2_defaults()` for GL and `Limits::default()` for WebGPU), whatever the
+  adapter has. On a GPU whose WebGL2 allows 4096 `request_device` then fails and the page
+  showed its start error box: "OpenRB-338 could not start: Limit 'max_texture_dimension_2d'
+  value 8192 is better than allowed 4096" (a real Android phone, the user, 2026-12-02; the
+  wording is wgpu-core's, so WebGL2). The page now wraps egui-wgpu's device descriptor and asks
+  for `min(8192, the adapter's limit)` (`web_renderer::texture_limit`), for WebGPU and WebGL2.
+  Everything follows the device's limit:
+  - egui's `max_texture_side`, which eframe takes from the device: the font atlas and
+    `app::part_texture`'s cap of the panel's part images (`capped_hint`, task-153; a part too
+    big is rasterized smaller and drawn scaled);
+  - the canvas, whose drawing buffer is the surface texture (eframe sizes it to the CSS size
+    times the DPR, with no cap; wgpu refuses a larger surface, and its GL backend then panics):
+    `web::clamp_canvas` sets the canvas's CSS `max-width` and `max-height` to
+    `floor((limit - 1) / DPR)` CSS px when the device is made and in every frame, and makes
+    the drawing buffer smaller at once when it is over the limit (the first frame, a DPR
+    change). On a window larger than the limit the panel is drawn in a canvas that does not
+    fill it, on the page's background.
+  - `?max-texture=N` (N >= 64) lowers the limit further, for the checks. With WebGPU it
+    changes nothing: Brave's WebGPU device reported 8192 with `?max-texture=2048` [C] (Brave
+    via the extension, 2026-12-02), and WebGPU devices in general probably get at least the
+    default 8192 whatever is asked [G]. Use it with `?webgl`.
+  - The classic skin's panel image is 624N x 510N for a bitmap set of scale N, and the splash
+    pictures are small; none comes near 4096.
+- **wgpu errors no error scope caught** (task-362): the browser's WebGPU only logs them to
+  the console (nothing in eframe or egui-wgpu sets `onuncapturederror`), and wgpu's own GL
+  backend panics on them (wgpu 30 `src/backend/wgpu_core.rs`, `default_error_handler`). The
+  page sets the device's handler (`Device::on_uncaptured_error`, `web::uncaptured_error`):
+  the first error shows in the error box ("The panel's renderer reported an error, so the
+  panel may not be drawn. ..." with wgpu's text), the first 10 are logged, and the page goes
+  on (one box, however many errors come). `?debug-gpu-error` makes a texture one pixel over
+  the limit on purpose, the handler's test (as `?debug-panic` is the panic hook's).
+- **`window.orbState()`** has `textures`: `limit` (the device's `max_texture_dimension_2d`),
+  `largest` (the largest texture so far, of egui's textures and the canvas, by the longer
+  side) and `canvas` (the drawing buffer), and `gpuErrors` (the uncaptured errors so far).
+  The largest egui texture is the font atlas, as wide as the limit (8192x32, 4096x32 ...).
 - **A lost WebGL context** (the browser's GPU process crashed or was reset) is not recovered
   by wgpu's GL backend or eframe: the canvas would stay empty. `index.html` listens for
   `webglcontextlost` on the canvas and shows the error box ("The browser lost the page's
@@ -697,19 +734,68 @@ localabstract:chrome_devtools_remote`):
   Chrome restarted. In two later boots (task-360's checks, 19:04 to 19:20) it went on through
   every restart of Chrome (`am force-stop com.android.chrome`, five in all), two aborts per
   start, with current main's page too (its start error box once).
-- **Unexplained:** in those boots task-360's page loaded on WebGL2 (`Gl IntegratedGpu ...
-  (Apple M1 Pro)`), its context not lost (`isContextLost()` false, the loading screen gone, no
-  error), yet the page stayed dark, and no context-lost event came. Whether that is the GPU
-  process restarted under the page or the page itself is not established; current main drew
-  the panel in the supervisor's boot, and the branch's drawing path is main's.
-- So the Android checks use the emulator with `-gpu host`, once WebGL works in its Chrome (a
-  WebGL sample page draws).
+- **Chrome 145 in the API 37 emulator composited no WebGL canvas in the failing boots, the
+  aquarium included (task-362, 2026-12-02).** Task-360 saw
+  the page load on WebGL2, its context not lost, and stay dark; the supervisor saw it again
+  on main (intermittently: another boot drew the panel). Checked in a boot where it happened
+  (Chrome 145, over DevTools; the check scripts are in task-362's notes):
+  - the page works: its frame loop runs (60 `blitFramebuffer` to the canvas and 27,199 draw
+    calls in 3 s), the canvas is sized (CSS 411x810, drawing buffer 1080x2127, DPR 2.625),
+    the loading screen is `display: none` and nothing covers the canvas, and `readPixels` of
+    the canvas after a frame gives the panel's colors;
+  - but in that boot Chrome composited no WebGL canvas at all (observed in that boot, not
+    known beyond it): webglsamples.org/aquarium alone in a freshly
+    started Chrome (fps 56, no GPU-process abort) shows its page and overlay but no fish, and
+    a five-line page with a WebGL2 canvas cleared green each frame shows only its 2D canvas.
+    Chrome's own capture (DevTools `Page.captureScreenshot`) misses the WebGL canvas too, so
+    it is not the emulator's display;
+  - Vivaldi in the same boot drew WebGL: the aquarium, and the whole panel. The renderer
+    strings, as read: Vivaldi's `orbState().renderer` (wgpu's adapter name) was `Gl
+    IntegratedGpu ANGLE (Google (Apple), Android Emulator OpenGL ES Translator (Apple M1 Pro),
+    OpenGL ES 3.0)`; Chrome's was `Gl IntegratedGpu Android Emulator OpenGL ES Translator
+    (Apple M1 Pro)`, and its `WEBGL_debug_renderer_info` `UNMASKED_RENDERER_WEBGL` read over
+    DevTools was `Android Emulator OpenGL ES Translator (Apple M1 Pro)`. That Chrome runs on
+    the emulator's GLES without ANGLE is read from these strings only [G].
+  - A separate Chrome defect there: `navigator.gpu.requestAdapter()` aborts Chrome's GPU
+    process (the `gl_version_info.cc:73` abort above) and resolves to `null`; a page that only
+    calls it reproduces it, a page without it does not. wgpu's WebGPU detection calls it at the
+    page's start (egui-wgpu 0.37.0 `src/setup.rs:131` calls
+    `wgpu::util::new_instance_with_webgpu_detection`, which calls
+    `is_browser_webgpu_supported` at wgpu 30.0.1 `src/util/init.rs:122`, whose
+    `gpu.request_adapter()` is at `:90`), so logcat shows one abort per page load; Chrome
+    restarts its GPU process and the page draws on WebGL2. It is not what makes the page dark
+    (the aquarium is dark without it).
+  The page cannot see this: every WebGL call and read-back succeeds. So the Android checks use
+  the emulator with `-gpu host` and a browser in which a WebGL sample page draws (Vivaldi, or
+  Chrome when the aquarium draws).
+- **The user's phone (Vivaldi, 2026-12-02)** showed the start error box of the texture limit
+  above, which this page fixes. Whether the dark page reported first was the same failure is
+  not known.
 
 Checked in Brave via the extension (it reports itself as Chrome 157; macOS, 2026-12-02): the
 default page draws with `BrowserWebGpu`, as before; `?webgl` draws with `Gl Other Brave`, and
 the two screenshots (1259x892) differ in 138 of 3,371,760 color bytes by more than 16 (JPEG
 noise; mean difference 0.008). With `?webgl`, `WEBGL_lose_context.loseContext()` on the
 page's canvas shows the context-lost error box.
+
+Checked for task-362 (2026-12-02), each with `orbState().textures` and no wgpu error unless
+asked for:
+- Vivaldi in the emulator (`-gpu host`, 1080x2400, DPR 2.625): desktop mode (980x1708 CSS px,
+  canvas 2572x4485, limit 8192) draws the panel; `?max-texture=4096` draws it with the canvas
+  at 2572x4095 (CSS 980x1560); `?max-texture=2048` at 2045x2045 (CSS 779x779, the rest of the
+  page its background). Landscape (980x281 CSS px, canvas 2572x738) draws, at 8192 and 4096.
+- A high-resolution display (`adb shell wm size 2160x3840`, `wm density 560`: DPR 3.5, the
+  only AVD being the phone): portrait (617x940 CSS px, canvas 2160x3290) and landscape (canvas
+  3840x1610) draw at 4096.
+- Brave via the extension (Chrome 157, macOS, 1259x892 CSS px at DPR 2, the largest window
+  the screen takes): the default page (`BrowserWebGpu`) and `?webgl` draw with the canvas at
+  2518x1784; `?webgl&max-texture=2048` draws with the canvas at 2046x1784, largest texture
+  2048x32.
+- `?debug-gpu-error` shows the box once with wgpu's text: in Brave on WebGPU (the browser's
+  "Texture size ... exceeded maximum texture size ...") and in Vivaldi on WebGL2
+  ("Validation Error ... Dimension X value 8193 exceeds the limit of 8192"); `gpuErrors` 1.
+- The native app's screenshots (`--screenshot`, and `--demo --screenshot`, at the default
+  size) are byte-identical to main's: the change is in the web page's code only.
 
 ## 8. The collection index: `orb web-index` (task-173)
 

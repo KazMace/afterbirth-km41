@@ -562,9 +562,10 @@ pub fn state() -> String {
         }
     });
     format!(
-        "{{{},\"renderer\":{},{},{}}}",
+        "{{{},\"renderer\":{},{},{},{}}}",
         ctx.unwrap_or_else(|| "\"context\":null".into()),
         renderer,
+        textures_state(),
         collection_state(),
         if frame.is_empty() {
             "\"frames\":null".into()
@@ -1057,6 +1058,110 @@ thread_local! {
     static RENDERER: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
+#[cfg(feature = "app")]
+thread_local! {
+    /// The device's `max_texture_dimension_2d` (0 before the renderer starts).
+    static TEXTURE_LIMIT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The largest texture of the page so far (egui's and the canvas's), and the canvas's
+    /// drawing buffer in the last frame.
+    static LARGEST_TEXTURE: std::cell::Cell<[u32; 2]> = const { std::cell::Cell::new([0, 0]) };
+    static CANVAS_SIZE: std::cell::Cell<[u32; 2]> = const { std::cell::Cell::new([0, 0]) };
+    /// The canvas's CSS max size set last ([`renderer_frame`]).
+    static CANVAS_MAX: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    /// The wgpu errors no error scope caught ([`uncaptured_error`]).
+    static GPU_ERRORS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(feature = "app")]
+/// The console lines of uncaptured wgpu errors at most (one may come every frame).
+const GPU_ERRORS_LOGGED: u32 = 10;
+
+#[cfg(feature = "app")]
+/// A wgpu error no error scope caught (the device's handler, task-362): logged, and the first
+/// one is shown in the page's error box with its text (one box, however many come).
+fn uncaptured_error(error: &str) {
+    let n = GPU_ERRORS.get() + 1;
+    GPU_ERRORS.set(n);
+    if n <= GPU_ERRORS_LOGGED {
+        web_sys::console::error_1(&format!("OpenRB-338: wgpu error {n}: {error}").into());
+    }
+    if n == GPU_ERRORS_LOGGED {
+        web_sys::console::error_1(&"OpenRB-338: further wgpu errors are not logged".into());
+    }
+    if n == 1 {
+        if let Some(l) = document().and_then(|d| d.get_element_by_id("orb-loading")) {
+            l.remove();
+        }
+        show_error_box(&crate::web_renderer::uncaptured_error(error));
+    }
+}
+
+#[cfg(feature = "app")]
+/// Keeps the canvas's drawing buffer, the surface texture eframe configures every frame, within
+/// the device's texture limit (task-362; wgpu refuses a larger surface, and its GL backend then
+/// panics): its CSS max size at the current DPR, for eframe's resize observer, and its buffer
+/// made smaller at once when it is over the limit already (the first frame, a DPR change).
+/// Called when the device is made, before the first frame, and in every frame.
+fn clamp_canvas() -> Option<web_sys::HtmlCanvasElement> {
+    let canvas = document()
+        .and_then(|d| d.get_element_by_id("orb-canvas"))
+        .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())?;
+    let limit = TEXTURE_LIMIT.get();
+    if limit == 0 {
+        return Some(canvas);
+    }
+    let dpr = window().map_or(1.0, |w| w.device_pixel_ratio());
+    let max = crate::web_renderer::canvas_max_css(limit, dpr);
+    if CANVAS_MAX.get() != max {
+        CANVAS_MAX.set(max);
+        let style = canvas.style();
+        let _ = style.set_property("max-width", &format!("{max}px"));
+        let _ = style.set_property("max-height", &format!("{max}px"));
+    }
+    if canvas.width() > limit {
+        canvas.set_width(limit);
+    }
+    if canvas.height() > limit {
+        canvas.set_height(limit);
+    }
+    Some(canvas)
+}
+
+#[cfg(feature = "app")]
+/// The renderer's part of a frame (task-362): the canvas kept within the texture limit
+/// ([`clamp_canvas`]; the part textures are capped at the limit where they are made,
+/// `app::part_texture`), and the largest texture so far noted for `state`.
+fn renderer_frame(ctx: &egui::Context) {
+    let Some(canvas) = clamp_canvas() else {
+        return;
+    };
+    let size = [canvas.width(), canvas.height()];
+    CANVAS_SIZE.set(size);
+    let mut big = crate::web_renderer::larger(LARGEST_TEXTURE.get(), size);
+    for (_, meta) in ctx.tex_manager().read().allocated() {
+        let s = [meta.size[0] as u32, meta.size[1] as u32];
+        big = crate::web_renderer::larger(big, s);
+    }
+    LARGEST_TEXTURE.set(big);
+}
+
+#[cfg(feature = "app")]
+/// `state`'s `textures`: the limit, the largest so far and the canvas, and the uncaptured
+/// wgpu errors.
+fn textures_state() -> String {
+    let [lw, lh] = LARGEST_TEXTURE.get();
+    let [cw, ch] = CANVAS_SIZE.get();
+    format!(
+        "\"textures\":{{\"limit\":{},\"largest\":[{lw},{lh}],\"canvas\":[{cw},{ch}]}},\
+         \"gpuErrors\":{}",
+        match TEXTURE_LIMIT.get() {
+            0 => "null".to_string(),
+            n => n.to_string(),
+        },
+        GPU_ERRORS.get()
+    )
+}
+
 /// Starts the page: the panel on `canvas`, the audio with the worklet module at `worklet_url`
 /// (relative to the page, so any sub-path works). The page's query `?debug-panic` panics in the
 /// first frame on purpose (the error box's test, as the native `--debug-panic-window`).
@@ -1076,6 +1181,9 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, worklet_url: &str) -> Res
     let debug_panic = window()
         .and_then(|w| w.location().search().ok())
         .is_some_and(|q| q.split(['?', '&']).any(|p| p == "debug-panic"));
+    let debug_gpu_error = window()
+        .and_then(|w| w.location().search().ok())
+        .is_some_and(|q| q.split(['?', '&']).any(|p| p == "debug-gpu-error"));
     let mut settings = crate::settings::Settings::load();
     // ?skin=classic or ?skin=modern: this load's skin, not the saved setting (task-326)
     let search = location_search();
@@ -1136,11 +1244,21 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, worklet_url: &str) -> Res
     let link = crate::link::Link::with_port(Box::new(WebPort(player)), tables, samples.clone());
     // WebGPU, else WebGL2 (egui-wgpu's default, `web_renderer`); `?webgl`: WebGL2 only
     let mut options = eframe::WebOptions::default();
+    let mut setup = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
     if crate::web_renderer::webgl_param(&search) {
-        let mut setup = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
         setup.instance_descriptor.backends = eframe::wgpu::Backends::GL;
-        options.wgpu_options.wgpu_setup = eframe::egui_wgpu::WgpuSetup::CreateNew(setup);
     }
+    // egui-wgpu's device, but its texture limit no more than the adapter's (egui-wgpu asks for
+    // 8192 whatever the adapter has) and `?max-texture=N`'s (task-362)
+    let egui_device = setup.device_descriptor.clone();
+    let query = search.clone();
+    setup.device_descriptor = Arc::new(move |adapter| {
+        let mut d = egui_device(adapter);
+        d.required_limits.max_texture_dimension_2d =
+            crate::web_renderer::texture_limit(adapter.limits().max_texture_dimension_2d, &query);
+        d
+    });
+    options.wgpu_options.wgpu_setup = eframe::egui_wgpu::WgpuSetup::CreateNew(setup);
     runner
         .start(
             canvas,
@@ -1151,6 +1269,33 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, worklet_url: &str) -> Res
                     let r = format!("{:?} {:?} {}", i.backend, i.device_type, i.name);
                     web_sys::console::log_1(&format!("OpenRB-338: renderer: wgpu {r}").into());
                     RENDERER.with_borrow_mut(|s| *s = r);
+                    let limit = rs.device.limits().max_texture_dimension_2d;
+                    web_sys::console::log_1(&format!("OpenRB-338: texture limit: {limit}").into());
+                    TEXTURE_LIMIT.set(limit);
+                    clamp_canvas();
+                    // an error no error scope caught: the error box (the browser's WebGPU only
+                    // logs it; wgpu's own GL backend would panic)
+                    rs.device
+                        .on_uncaptured_error(Arc::new(|e| uncaptured_error(&e.to_string())));
+                    // `?debug-gpu-error`: a texture over the limit, a validation error on
+                    // purpose (the handler's test, as `?debug-panic` the panic hook's)
+                    if debug_gpu_error {
+                        let side = limit.saturating_add(1);
+                        let _ = rs.device.create_texture(&eframe::wgpu::TextureDescriptor {
+                            label: Some("?debug-gpu-error"),
+                            size: eframe::wgpu::Extent3d {
+                                width: side,
+                                height: 1,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: eframe::wgpu::TextureDimension::D2,
+                            format: eframe::wgpu::TextureFormat::Rgba8Unorm,
+                            usage: eframe::wgpu::TextureUsages::TEXTURE_BINDING,
+                            view_formats: &[],
+                        });
+                    }
                 }
                 // always dark (task-127), as natively
                 cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
@@ -1218,6 +1363,8 @@ impl crate::app::App {
                 });
             });
         }
+        #[cfg(feature = "app")]
+        renderer_frame(ctx);
         set_title(&self.page_title_text());
         self.web_nav_frame();
         self.web_radio_frame();
