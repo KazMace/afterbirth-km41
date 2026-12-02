@@ -1,10 +1,11 @@
 ---
 id: TASK-357
 title: 'Decide: the instrument editor''s minimum size in hosts that crop it'
-status: To Do
+status: Done
 assignee:
   - '@pingw33n'
 created_date: '2026-12-02T11:09:00Z'
+updated_date: '2026-12-02T12:50:00Z'
 labels:
   - decision
   - player
@@ -32,3 +33,9 @@ Recommendation: B. A floating FX window can always be enlarged, and the panel it
 
 Context not in the code: task-351's notes (2026-12-02 round) and docs/plugin.md 14.1 "Why the minimum is small".
 <!-- SECTION:DESCRIPTION:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The user decided on 2026-12-02: option A. The instrument's editor keeps its minimum of 536 x 485 (orb_ui::layout::MIN_WINDOW_W/H, task-297). In a host window smaller than that, the editor is cropped, and the user enlarges the window.
+<!-- SECTION:FINAL_SUMMARY:END -->
