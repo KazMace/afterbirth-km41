@@ -580,6 +580,12 @@ impl App {
 
 #[cfg(feature = "app")]
 impl eframe::App for App {
+    /// The web page's hidden tab, where eframe calls only this (task-354).
+    #[cfg(target_arch = "wasm32")]
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.web_hidden_logic(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         egui_extras::install_image_loaders(ui.ctx());
         #[cfg(target_arch = "wasm32")]

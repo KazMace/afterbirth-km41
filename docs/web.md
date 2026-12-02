@@ -1070,7 +1070,9 @@ the Options item). The item is on the page only (native and plugin menus do not 
   next song as Open Random opens it; the stop is audible only as the load gap. No second pick
   is made while one is under way (until the document changes, or 60 s pass: a failed
   download). Stop by the user stops as before; Play after the automatic stop plays the same
-  song, and the next end switches.
+  song, and the next end switches. Since task-354 this page-driven open is only the fallback:
+  the song picked ahead waits in the player, which starts it itself at the loop end (section
+  9.5.3).
 - **The next song is fetched ahead** (task-347, `App::web_radio_prefetch`, `web_radio_pick`):
   once a song plays with no pick ahead (one try per document), the next random song (not the
   open one) is picked, and the song and its mod (the first of the song's `mod_variants`) are
@@ -1178,3 +1180,114 @@ context), in an own tab:
   as the whole bar. Fixed with the layout's cursor (above).
 - Not emulated: a phone-width window (the browser window will not shrink below its minimum); the
   user checks the phone.
+
+### 9.5.3 A hidden tab, and the switch in the audio thread (task-354)
+
+The user's report (2026-12-01, Brave on desktop, radio mode on, the tab in the background): a
+few songs switched, then playback stopped until the tab was shown again.
+
+**Measured (Brave via the extension, which reports itself as Chrome 157; macOS, 2026-12-01).**
+A tab the extension drives never becomes hidden (its page stays `visible` and gets 120
+animation frames a second, even behind a new tab or a covering popup window), so the pages
+measured were popup windows opened from it (`window.open`, same origin): those report `hidden`
+and are throttled for real. The app's page was started there through a copy of `index.html` that
+says `visible` and turns animation frames into timers until a call ends the pretence and fires
+`visibilitychange` (so the app starts, then is the hidden page it really is). The test songs:
+four songs of the built-in kit (an 808 pattern at 120 bpm, a loop of 32 bars, 64 s) whose 808
+is switched off 0, 3, 8 and 20 bars before the loop end (silent tails of 0, 6, 16 and 40 s), in
+a collection index of their own served from localhost. The observed rules:
+
+- **eframe 0.37 runs no frame in a hidden page.** It schedules its loop with `setTimeout(10)`
+  instead of `requestAnimationFrame` (`web_runner.rs`), and calls only `App::logic`, never
+  `App::ui` (`app_runner.rs`: "The tab is hidden, so we run no egui pass at all"). The app had no
+  `logic`, so all of radio mode (`web_radio_frame`, called from `App::ui`) stopped the moment the
+  page was hidden: with the build before this task, a hidden page playing `tail00.rbs` stopped at
+  its loop end (64 s) and nothing else happened for 130 s; on `visibilitychange` back to visible
+  the first frame showed the song stopped at the loop start and the next one opened `tail06.rbs`.
+  So the switches the user saw were made while the page was visible [G]. Not measured: which
+  window states Brave counts as visible (here the measured covering was of the extension's tab,
+  which stayed visible behind a new tab and behind a popup window that covered it).
+- **Timers of a hidden page run once a second** (a 100 ms `setInterval` and a chained
+  `setTimeout(10)`: 1000 ms gaps; a 1000 ms interval came at 2000 ms). Nothing froze in 15
+  minutes hidden, and the page's AudioContext kept running throughout.
+- **An audible page is not throttled.** A 440 Hz tone at gain 0.02 lifted the throttling within
+  0.2 s (100 ms timers at 100 ms, the chained timeout at 13 to 16 ms), also after 15 minutes
+  hidden. When the output went silent (zeros, the context running) the timers stayed
+  unthrottled for about 30 s more, then went back to once a second.
+- **Below the audible level nothing changes.** A signal of 1 LSB (±1/32768, -90 dBFS) left the
+  page throttled; 16 LSB (-66 dBFS) counted as audible (Chromium's audibility threshold is
+  about -72 dBFS, `AudioStreamMonitor`; [G] for Brave's build, consistent with these two
+  points).
+- **After 5 minutes hidden, a long silence gives 10 s gaps.** In the app's hidden page two timer
+  gaps of 10.0 and 10.6 s were seen, each in a 40 s silent tail more than 6 minutes after the
+  page was hidden, each ending when the next song sounded. Chrome's intensive throttling (once a
+  minute) was not seen in 15 minutes.
+- **A silent `<audio>` loop (variant c) and a `MediaStreamAudioDestinationNode` played by an
+  `<audio>` element with the Media Session set (variant a), both carrying silence,** left the
+  page throttled at once a second, as without them.
+
+**The switch in the audio thread.** The song picked ahead (section 9.5, "fetched ahead") is now
+sent to the player once its download is done, as the player's waiting song:
+`Command::Next { id, song }` (orb-player; not a message of the original's; on the web
+`ToWorklet::Next`, built in the worklet from the same recipe as a Load). When
+`StopAtLoopEnd` stops the playing song at its loop end, the player starts the waiting song
+itself at the end of that engine call (`Audio::start_next`): slot 6 on the stopped song and the
+new song made current, as msg 53 does with a stopped current song (`Audio::activate`), then the
+play body, as `Command::Play`. So the next call renders the new song from its start, bit for bit
+what a Load and a Play queued right after the end would give, with the old song's release tail
+filling the rest of its last call (at most 1023 frames) and no silent gap. `Snapshot::
+next_started` then holds the waiting song's id (`next_waiting` says one is queued). The page
+(`App::web_radio_frame`) sees that id and makes the song the open document as an open does
+(`Link::next_started`: the panel made new with the song's values, its kit and tracks, nothing
+sent; `App::settle`: the document, the title, the address, the mod's startup sound when the
+kit changed), then picks and fetches the next one ahead. `Command::NextClear` drops the waiting
+song when radio mode is turned off, when the song is modified, and when another document is
+opened; `StopAtLoopEnd(false)` drops it too, and a restarted audio worklet has none (the page
+sends it again). Those two commands take a free slot of the garbage queue only when a song
+waits (one more while a song is pending, kept for its Play), so without a waiting song they fit
+as before; only radio mode sends either. The start itself lets go of the stopped song into the
+garbage queue. The page's commands always leave it a free slot (its loads send Stop before
+Load); other orders can in principle take the last one while nothing is collected (a Load while
+a song plays, then its Play), and then the start waits for a later call (`Audio::start_next`,
+a safety net) rather than drop a box in the callback.
+
+The page adopts a started song only while it is still wanted (the review of task-354): if
+another document was opened since it was queued, the page keeps that document (its Stop and
+Load reach the player after the switch and replace the started song); if the open song was
+edited meanwhile, the page loads the edited song into the player again, stopped, and the status
+line says radio mode keeps it. Until that Stop and Load apply, the started song is heard: at most
+a frame while the page is visible, up to a timer tick (a second, or the 10 s gaps above) while it
+is hidden. In both cases the started song's tracks, which the player publishes under its own
+generation (`Snapshot::next_generation`), are never taken as the open song's
+(`Link::refuse_next`), so Save and the reload keep the open song's tracks. When it adopts the song, the panel's events and the commands
+not sent yet, meant for the old song, are dropped rather than sent to the new one. If no song is waiting at the loop end (a slow download, a song that does not
+read or whose mod is not at hand, which the page then does not send), the song stops and the page
+opens the next one as before. With radio mode off nothing is sent and nothing changes.
+
+**The hidden page.** `App::logic` (orb-ui `app.rs`, wasm only) runs `App::web_hidden_logic`
+while the document is hidden: the picked files and downloads that arrived, `web_radio_frame`,
+the link's sync, the title and the address, and while radio mode is on a repaint request, so
+eframe calls it again at the next timer (once a second, see above).
+
+**Checked** (the same popup method, the build of this task): in 10 minutes hidden, 9 switches,
+64.1 s apart (64.8, 128.9, 192.8, 257.0, 320.9, 385.6, 449.5, 513.6 and 577.7 s), the page's
+catch-up (console line `OpenRB-338: Radio Mode: NAME started at the loop end`, the title and
+`?song=`) within the second of the switch, across the 40 s silent tails and past the 10 s timer
+gaps. Shown again, the panel showed the playing song at once (generation 12, unapplied 0). In a
+visible tab the switch showed in the first frame after it (tick 17, playing, the generation one
+up, with no Stop and Load in between). The variants (a), (b) and (c) of the task are not needed:
+the switch does not wait for the page, and the page runs once a second hidden whatever the
+output level. Not checked by the agent: a real background tab (the extension cannot make one),
+a session of hours, a mod song, Firefox and Safari; the user's long background session in Brave
+is task-354's last check.
+
+**Tests.** `orb-player/tests/live.rs`: `the_waiting_song_starts_at_the_loop_end_with_no_gap`
+(the switch against a Load and a Play after the end, bit for bit; the new song sounds in the
+next call), `without_a_waiting_song_or_the_stop_nothing_changes` (no waiting song, one
+dropped by NextClear, and the stop off: the renders of before),
+`the_waiting_song_starts_with_the_garbage_queue_at_its_floor`,
+`a_stop_or_a_load_while_a_song_waits_keeps_it`, `next_clear_with_a_pending_song`;
+`orb-ui/tests/radio_next.rs`: `a_started_waiting_song_drops_what_the_old_song_did_not_send`,
+`a_refused_waiting_song_leaves_the_open_songs_tracks`
+(`Link::next_started`; `web.rs` is wasm-only, so its race checks have no native test);
+`wire.rs`: `next_round_trip`, the snapshot's new fields and `NextClear` in the round trips.

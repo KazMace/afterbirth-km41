@@ -159,6 +159,25 @@ pub struct Radio {
     next: Option<PathBuf>,
     /// The document number a pick ahead was last tried for: one try per document.
     prefetch_for: u64,
+    /// The song picked ahead, sent to the player as its waiting song once downloaded
+    /// (task-354): the player starts it by itself at the loop end, and the page then makes it
+    /// the open document (`App::web_radio_started`).
+    queued: Option<Queued>,
+    /// The last waiting song's id.
+    queued_id: u32,
+    /// The document number a waiting song was last tried for: one try per document.
+    queue_for: u64,
+}
+
+/// A waiting song sent to the player (task-354).
+struct Queued {
+    id: u32,
+    /// The document number it waits behind: another document drops it.
+    behind: u64,
+    path: PathBuf,
+    opened: crate::session::Opened,
+    mod_name: String,
+    kit: orb_cli::mods::Kit,
 }
 
 /// How far the download of the song picked ahead is.
@@ -1295,6 +1314,10 @@ impl crate::app::App {
         };
         link.reload(engine, &mut self.panel);
         link.send(then);
+        // the new worklet has no waiting song: radio mode sends it again (task-354)
+        link.clear_next();
+        self.web_radio.queued = None;
+        self.web_radio.queue_for = 0;
         self.status = Some(format!("Audio restarted ({why})"));
     }
 
@@ -2206,6 +2229,15 @@ impl crate::app::App {
     /// loop end opens the next random one, unless the song is modified (then it says so and keeps
     /// it); while a song plays, the next one is picked and downloaded ahead.
     fn web_radio_frame(&mut self) {
+        // the player started the waiting song at the loop end (task-354): it is the open
+        // document now, before anything below looks at the document
+        let started = self
+            .link
+            .as_mut()
+            .map(|l| l.player().snapshot().next_started);
+        if let Some(q) = self.web_radio.queued.take_if(|q| started == Some(q.id)) {
+            self.web_radio_started(q);
+        }
         let now = js_sys::Date::now();
         let serial = self.doc_serial;
         let audible = OUTPUT.with_borrow(|o| o.as_ref().is_some_and(|o| o.audible()));
@@ -2223,6 +2255,11 @@ impl crate::app::App {
         if !r.on {
             r.ends = None;
             r.next = None;
+            if r.queued.take().is_some()
+                && let Some(l) = &mut self.link
+            {
+                l.clear_next();
+            }
             return;
         }
         if r.hint {
@@ -2268,6 +2305,18 @@ impl crate::app::App {
             }
         }
         let Some(snap) = snap else { return };
+        // a waiting song waits behind its own document only, and not behind an edited one
+        let modified = self.asks_to_save();
+        if self
+            .web_radio
+            .queued
+            .take_if(|q| q.behind != serial || modified)
+            .is_some()
+            && let Some(l) = &mut self.link
+        {
+            l.clear_next();
+        }
+        let r = &mut self.web_radio;
         // the end: the player stopped the song at its loop end since the last frame
         let key = (snap.generation, snap.loop_ends);
         let ended = r
@@ -2275,6 +2324,12 @@ impl crate::app::App {
             .replace(key)
             .is_some_and(|p| p.0 == key.0 && p.1 != key.1);
         if ended && r.picked.is_none() {
+            // a waiting song the player did not start (a restarted worklet) is not wanted now
+            if r.queued.take().is_some()
+                && let Some(l) = &mut self.link
+            {
+                l.clear_next();
+            }
             if self.asks_to_save() {
                 self.status = Some(
                     "Radio Mode keeps this song: it is modified. Save it, or turn Radio Mode \
@@ -2299,6 +2354,158 @@ impl crate::app::App {
             && !self.asking()
         {
             self.web_radio_prefetch();
+        }
+        // the song picked ahead is downloaded: the player gets it as its waiting song
+        let r = &self.web_radio;
+        let done = r.next.as_ref().is_some_and(|p| {
+            PREFETCH.with_borrow(|a| a.as_ref() == Some(&(p.clone(), Ahead::Done)))
+        });
+        if done
+            && r.queued.is_none()
+            && r.queue_for != serial
+            && r.picked.is_none()
+            && !r.play_due
+            && snap.playing
+            && !modified
+            && !self.asking()
+        {
+            self.web_radio_queue();
+        }
+    }
+
+    /// Sends the song picked ahead, downloaded with its mod, to the player as its waiting
+    /// song (task-354, `Link::queue_next`): read and built as an open would, with the mod the
+    /// open would use. A song that does not read, whose mod is not at hand, or that the node
+    /// pool refuses is not sent; the loop end then opens it as before (and shows why).
+    fn web_radio_queue(&mut self) {
+        use orb_cli::mods::Kit;
+        self.web_radio.queue_for = self.doc_serial;
+        let Some(path) = self.web_radio.next.clone() else {
+            return;
+        };
+        let Ok(opened) = crate::session::open_song(&path) else {
+            return;
+        };
+        let mod_name = opened.engine.mod_name.clone();
+        let kit = if mod_name == orb_cli::mods::STANDARD {
+            Kit::Standard
+        } else {
+            match self.resolve_mod_file(&mod_name) {
+                Ok(Some(m)) if !orb_cli::fs::is_lazy(&m) => Kit::Mod(m),
+                _ => return,
+            }
+        };
+        let Ok(samples) = self.kit_samples(&kit) else {
+            return;
+        };
+        let id = self.web_radio.queued_id.wrapping_add(1).max(1);
+        let Some(link) = &mut self.link else { return };
+        if link.queue_next(id, &opened.engine, samples).is_err() {
+            return;
+        }
+        let r = &mut self.web_radio;
+        r.queued_id = id;
+        r.queued = Some(Queued {
+            id,
+            behind: self.doc_serial,
+            path,
+            opened,
+            mod_name,
+            kit,
+        });
+    }
+
+    /// The player started the waiting song `q` at the loop end (task-354): it becomes the open
+    /// document as an open makes it (the panel, the title, the address, the next pick ahead),
+    /// with nothing sent to the player, which plays it already.
+    ///
+    /// Only while it is still wanted (the review of task-354): the player may have started it
+    /// in the same frame that the page did what drops it.
+    /// - Another document opened since it was queued: that open sent its Stop and Load, which the
+    ///   player applies after this switch (a switch seen in a snapshot ran before them), so the
+    ///   opened song replaces the started one there; the page keeps its document.
+    /// - The open song was edited: radio mode keeps an edited song (section 9.5), so the document,
+    ///   edits included, goes back into the player as a restarted worklet gets it
+    ///   (`Link::rebuild_song`, `Link::reload`: stopped at its start), and the status line says
+    ///   why, as at a loop end.
+    fn web_radio_started(&mut self, q: Queued) {
+        if q.behind != self.doc_serial || self.asks_to_save() {
+            if let Some(link) = &mut self.link {
+                link.refuse_next();
+            }
+            if q.behind == self.doc_serial {
+                self.web_radio_keep_edited();
+            }
+            return;
+        }
+        let Some(link) = &mut self.link else { return };
+        if !link.next_started(&q.opened.engine, &mut self.panel) {
+            return;
+        }
+        web_sys::console::log_1(
+            &format!(
+                "OpenRB-338: Radio Mode: {} started at the loop end",
+                file_name(&q.path)
+            )
+            .into(),
+        );
+        self.settle(
+            Some(q.path),
+            q.opened.source,
+            q.opened.facts_1x,
+            q.mod_name,
+            q.kit,
+        );
+        let r = &mut self.web_radio;
+        r.seen = self.doc_serial;
+        r.picked = None;
+        r.play_due = false;
+        r.next = None;
+        r.ends = None;
+    }
+
+    /// The player started the waiting song although the open song was edited meanwhile
+    /// ([`App::web_radio_started`]): the open song, as Save writes it, is loaded into the player
+    /// again, stopped, and the panel stays.
+    fn web_radio_keep_edited(&mut self) {
+        let song = self.song_for_save().and_then(|s| {
+            orb_engine::load::convert(&s).map_err(|e| format!("cannot load the song: {e:?}"))
+        });
+        let Some(link) = &mut self.link else { return };
+        match song.map(|s| link.rebuild_song(&s)) {
+            Ok(Ok(e)) => link.reload(e, &mut self.panel),
+            Ok(Err(_)) => return self.fail(orb_engine::frame::LoadRefused::ALERT),
+            Err(e) => return self.fail(e),
+        }
+        self.status = Some(
+            "Radio Mode keeps this song: it is modified. Save it, or turn Radio Mode off and on, \
+             for the next one"
+                .into(),
+        );
+    }
+
+    /// While the page is hidden (task-354): eframe runs no frame there, only `App::logic` at
+    /// the pace of the browser's timers, so radio mode does here what its frame does (the
+    /// player's snapshots, the switch and the next pick ahead, the title and the address).
+    pub fn web_hidden_logic(&mut self, ctx: &egui::Context) {
+        if !window()
+            .and_then(|w| w.document())
+            .is_some_and(|d| d.hidden())
+        {
+            return;
+        }
+        for p in take_picked() {
+            self.web_picked(p);
+        }
+        self.web_radio_frame();
+        if let Some(link) = &mut self.link {
+            link.sync(&mut self.panel);
+        }
+        set_title(&self.page_title_text());
+        self.web_nav_frame();
+        if self.web_radio.on {
+            // the next call, at the browser's next timer
+            ctx.request_repaint();
         }
     }
 

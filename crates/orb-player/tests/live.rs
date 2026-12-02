@@ -505,3 +505,220 @@ fn a_stretch_longer_than_a_bar_across_the_loop_end_is_one_end() {
     run(&mut a, 20);
     assert_eq!(p.snapshot().loop_ends, 1);
 }
+
+type Call = (Vec<i16>, orb_player::Snapshot);
+
+/// Renders the diag song looping over bars 0..2 with the stop at the loop end on, from a Play,
+/// to the loop end (at most 240 calls) and one call more, with `next` as the waiting song
+/// (task-354), dropped again by NextClear when `clear`; the output of each call and the
+/// snapshot after it.
+fn waiting_render(next: Option<&Song>, clear: bool) -> Vec<Call> {
+    let (mut p, mut a) = stopping_player();
+    if let Some(s) = next {
+        let e = p.build(s, Some(samples())).expect("builds");
+        send(&mut p, Command::Next { id: 7, song: e });
+    }
+    if clear {
+        send(&mut p, Command::NextClear);
+    }
+    let mut out: Vec<Call> = Vec::new();
+    for _ in 0..240 {
+        let o = run(&mut a, 1);
+        let s = *p.snapshot();
+        out.push((o, s));
+        if s.loop_ends == 1 || s.next_started == 7 {
+            break;
+        }
+    }
+    out.push((run(&mut a, 1), *p.snapshot()));
+    out
+}
+
+/// Task-354: at the loop end the player starts the waiting song by itself, at the end of the
+/// call where the song stopped: the output is that of a Load and a Play queued right after the
+/// end, bit for bit, the new song sounds in the very next call (no silent gap), and the
+/// snapshot names the waiting song started.
+#[test]
+fn the_waiting_song_starts_at_the_loop_end_with_no_gap() {
+    let next = diag("808_bass");
+    let got = waiting_render(Some(&next), false);
+    let end = got.len() - 2;
+    let s = got[end].1;
+    assert!(end > 10, "the end at call {end}");
+    assert!(s.playing && s.next_started == 7 && !s.next_waiting, "{s:?}");
+    assert_eq!((s.generation, s.loop_ends, s.tick), (2, 0, 0));
+    // the reference: the same song with no waiting song, then a Load and a Play after the end
+    let (mut p, mut a) = stopping_player();
+    let mut want = Vec::new();
+    for _ in 0..=end {
+        want.push(run(&mut a, 1));
+    }
+    let r = *p.snapshot();
+    assert!(
+        !r.playing && r.loop_ends == 1 && r.next_started == 0,
+        "{r:?}"
+    );
+    assert!(p.load(&next, Some(samples())).is_ok());
+    send(&mut p, Command::Play);
+    want.push(run(&mut a, 1));
+    for (k, (o, _)) in got.iter().enumerate() {
+        assert_eq!(*o, want[k], "call {k}");
+    }
+    // before the end the waiting song changes nothing; after it the new song sounds at once
+    assert!(got[..end].iter().all(|(_, s)| s.next_waiting && s.playing));
+    assert!(peak(&got[end + 1].0) > 1000, "{}", peak(&got[end + 1].0));
+    let s = *p.snapshot();
+    assert!(s.playing && s.generation == 2);
+}
+
+/// Task-354: with no waiting song, or one dropped by NextClear, the loop end stops the song
+/// as before, bit for bit; with the stop at the loop end off a waiting song changes nothing,
+/// and StopAtLoopEnd(false) drops it.
+#[test]
+fn without_a_waiting_song_or_the_stop_nothing_changes() {
+    let none = waiting_render(None, false);
+    let cleared = waiting_render(Some(&diag("808_bass")), true);
+    assert_eq!(none.len(), cleared.len());
+    for (k, ((a, s), (b, t))) in none.iter().zip(&cleared).enumerate() {
+        assert_eq!(a, b, "call {k}");
+        assert!(!t.next_waiting && t.next_started == 0 && s.generation == t.generation);
+    }
+    let last = none.last().unwrap().1;
+    assert!(!last.playing && last.loop_ends == 1 && last.generation == 1);
+
+    // the stop off: the loop wraps with a waiting song as without one
+    let calls = 240;
+    let off = loop_render(false, calls);
+    let (mut p, mut a) = player(&diag("303_slide_accent"));
+    let e = p.build(&diag("808_bass"), Some(samples())).expect("builds");
+    send(&mut p, Command::LoopStart(0));
+    send(&mut p, Command::LoopEnd(2 * BAR as u32));
+    send(&mut p, Command::LoopOn(true));
+    send(&mut p, Command::StopAtLoopEnd(false));
+    send(&mut p, Command::Next { id: 3, song: e });
+    send(&mut p, Command::Play);
+    for (k, (o, _)) in off.iter().enumerate() {
+        assert_eq!(run(&mut a, 1), *o, "call {k}");
+    }
+    let s = *p.snapshot();
+    assert!(s.playing && s.next_waiting && s.next_started == 0 && s.generation == 1);
+    send(&mut p, Command::StopAtLoopEnd(false));
+    run(&mut a, 1);
+    assert!(!p.snapshot().next_waiting);
+}
+
+/// Engine calls until the snapshot says the waiting song `id` started (at most `max`); the
+/// calls made.
+fn run_to_next(p: &mut Player, a: &mut Audio, id: u32, max: usize) -> usize {
+    for k in 0..max {
+        if p.snapshot().next_started == id {
+            return k;
+        }
+        run(a, 1);
+    }
+    panic!("the waiting song {id} did not start");
+}
+
+/// Task-354 review: the start lets go of the stopped song even when the UI side collects
+/// nothing. The box commands leave the garbage queue at its floor of one free slot
+/// (`Audio::room_for`), the start takes that slot, and nothing is dropped: the UI side
+/// collects every box afterwards, and the commands that did not fit wait for it. (The guard
+/// for a full queue in `Audio::start_next` is a safety net the page's commands do not reach.)
+#[test]
+fn the_waiting_song_starts_with_the_garbage_queue_at_its_floor() {
+    let (mut p, mut a) = stopping_player();
+    let e = p.build(&diag("808_bass"), Some(samples())).expect("builds");
+    send(&mut p, Command::Next { id: 7, song: e });
+    let pattern = vec![0u8; 98].into_boxed_slice();
+    let extra = 10;
+    for _ in 0..orb_player::GARBAGE + extra {
+        let c = Command::Pattern {
+            device: Device::Tb303_1,
+            pattern: 5,
+            bytes: pattern.clone(),
+        };
+        send(&mut p, c);
+    }
+    run(&mut a, 1);
+    // each pattern needs two free slots and lets go of one: the queue stops at one free slot
+    assert_eq!(a.garbage_room(), 1);
+    run_to_next(&mut p, &mut a, 7, 300);
+    let s = *p.snapshot();
+    assert!(s.playing && s.generation == 2 && !s.next_waiting, "{s:?}");
+    assert_eq!(a.garbage_room(), 0);
+    // every box comes back: the patterns applied and the stopped song
+    assert_eq!(p.collect_garbage(), orb_player::GARBAGE);
+    run(&mut a, 1);
+    // the patterns that waited apply now, to the new song
+    assert_eq!(
+        p.collect_garbage(),
+        orb_player::GARBAGE + extra - (orb_player::GARBAGE - 1)
+    );
+}
+
+/// Task-354 review: a Stop before the loop end keeps the waiting song (no loop end passes),
+/// and the next Play's loop end starts it; a Load (with the page's Stop before it) makes its
+/// song current and keeps the waiting song too, which that song's loop end then starts (the
+/// page drops it with NextClear when another document opens).
+#[test]
+fn a_stop_or_a_load_while_a_song_waits_keeps_it() {
+    let next = diag("808_bass");
+    let (mut p, mut a) = stopping_player();
+    let e = p.build(&next, Some(samples())).expect("builds");
+    send(&mut p, Command::Next { id: 7, song: e });
+    run(&mut a, 10);
+    send(&mut p, Command::Stop);
+    run(&mut a, 300);
+    let s = *p.snapshot();
+    assert!(!s.playing && s.next_waiting && s.next_started == 0 && s.generation == 1);
+    send(&mut p, Command::Play);
+    run_to_next(&mut p, &mut a, 7, 300);
+    assert!(p.snapshot().playing && p.snapshot().generation == 2);
+
+    let (mut p, mut a) = stopping_player();
+    let e = p.build(&next, Some(samples())).expect("builds");
+    send(&mut p, Command::Next { id: 8, song: e });
+    run(&mut a, 10);
+    send(&mut p, Command::Stop);
+    assert!(p.load(&diag("303_slide_accent"), Some(samples())).is_ok());
+    run(&mut a, 2);
+    let s = *p.snapshot();
+    assert!(!s.playing && s.next_waiting && s.generation == 2 && s.next_started == 0);
+    send(&mut p, Command::LoopStart(0));
+    send(&mut p, Command::LoopEnd(2 * BAR as u32));
+    send(&mut p, Command::LoopOn(true));
+    send(&mut p, Command::Play);
+    run_to_next(&mut p, &mut a, 8, 300);
+    let s = *p.snapshot();
+    assert!(s.playing && s.generation == 3 && !s.next_waiting);
+}
+
+/// Task-354 review: NextClear while a loaded song is pending behind the playing one drops the
+/// waiting song and leaves the pending song to its Play; the loop end then stops the song with
+/// nothing to start.
+#[test]
+fn next_clear_with_a_pending_song() {
+    let (mut p, mut a) = stopping_player();
+    let e = p.build(&diag("808_bass"), Some(samples())).expect("builds");
+    send(&mut p, Command::Next { id: 7, song: e });
+    run(&mut a, 2);
+    assert!(p.load(&diag("303_slide_accent"), Some(samples())).is_ok());
+    send(&mut p, Command::NextClear);
+    run(&mut a, 1);
+    let s = *p.snapshot();
+    assert!(
+        s.pending && !s.next_waiting && s.playing && s.generation == 1,
+        "{s:?}"
+    );
+    // the pending song's Play switches to it
+    send(&mut p, Command::LoopStart(0));
+    send(&mut p, Command::LoopEnd(2 * BAR as u32));
+    send(&mut p, Command::LoopOn(true));
+    send(&mut p, Command::Play);
+    run(&mut a, 1);
+    let s = *p.snapshot();
+    assert!(!s.pending && s.playing && s.generation == 2, "{s:?}");
+    run(&mut a, 300);
+    let s = *p.snapshot();
+    assert!(!s.playing && s.loop_ends == 1 && s.generation == 2 && s.next_started == 0);
+}

@@ -293,6 +293,40 @@ pub struct Load {
     pub patterns: [Vec<u8>; 4],
 }
 
+impl Load {
+    fn write(&self, w: &mut W) {
+        match &self.image {
+            None => w.u8(0),
+            Some(i) => {
+                w.u8(1);
+                i.write(w);
+            }
+        }
+        write_kit_ref(w, self.kit);
+        for p in &self.patterns {
+            w.bytes(p);
+        }
+    }
+
+    fn read(r: &mut Rd) -> R<Load> {
+        let image = match r.u8()? {
+            0 => None,
+            1 => Some(LoadImage::read(r)?),
+            _ => return Err(Malformed),
+        };
+        let kit = read_kit_ref(r)?;
+        let mut patterns: [Vec<u8>; 4] = Default::default();
+        for p in &mut patterns {
+            *p = r.bytes()?.to_vec();
+        }
+        Ok(Load {
+            image,
+            kit,
+            patterns,
+        })
+    }
+}
+
 /// A message to the worklet.
 pub enum ToWorklet {
     /// The player's start ([`crate::Player::with_call_frames`]): a new empty song with the kit
@@ -307,6 +341,8 @@ pub enum ToWorklet {
     Command(Command),
     /// [`Command::Load`].
     Load(Box<Load>),
+    /// [`Command::Next`]: the waiting song `id`, built in the worklet as [`ToWorklet::Load`]'s.
+    Next { id: u32, load: Box<Load> },
     /// [`Command::Mod`] with the kit `id`.
     Mod(u32),
     /// [`Command::Preview`] with the sample `slot` (a resource id) of the kit `kit`.
@@ -321,6 +357,7 @@ const T_COMMAND: u8 = 4;
 const T_LOAD: u8 = 5;
 const T_MOD: u8 = 6;
 const T_PREVIEW_KIT: u8 = 7;
+const T_NEXT: u8 = 8;
 
 // The tags of the commands inside T_COMMAND.
 mod c {
@@ -359,6 +396,7 @@ mod c {
     pub const PREVIEW_AUDIO: u8 = 32;
     pub const PREVIEW_STOP: u8 = 33;
     pub const STOP_AT_LOOP_END: u8 = 34;
+    pub const NEXT_CLEAR: u8 = 35;
 }
 
 fn write_note_clock(w: &mut W, n: &NoteClock) {
@@ -584,7 +622,10 @@ fn write_command(w: &mut W, cmd: &Command) -> bool {
             w.0.extend_from_slice(bytes);
         }
         Command::PreviewStop => w.u8(c::PREVIEW_STOP),
-        Command::Load(_) | Command::Mod(_) | Command::Preview(_) => return false,
+        Command::NextClear => w.u8(c::NEXT_CLEAR),
+        Command::Load(_) | Command::Next { .. } | Command::Mod(_) | Command::Preview(_) => {
+            return false;
+        }
     }
     true
 }
@@ -681,6 +722,7 @@ fn read_command(r: &mut Rd) -> R<Command> {
             Command::Preview(Box::new(Preview::new(Arc::new(Sample::from_audio(&a)))))
         }
         c::PREVIEW_STOP => Command::PreviewStop,
+        c::NEXT_CLEAR => Command::NextClear,
         _ => return Err(Malformed),
     })
 }
@@ -725,17 +767,12 @@ impl ToWorklet {
             }
             ToWorklet::Load(l) => {
                 w.u8(T_LOAD);
-                match &l.image {
-                    None => w.u8(0),
-                    Some(i) => {
-                        w.u8(1);
-                        i.write(&mut w);
-                    }
-                }
-                write_kit_ref(&mut w, l.kit);
-                for p in &l.patterns {
-                    w.bytes(p);
-                }
+                l.write(&mut w);
+            }
+            ToWorklet::Next { id, load } => {
+                w.u8(T_NEXT);
+                w.u32(*id);
+                load.write(&mut w);
             }
             ToWorklet::Mod(id) => {
                 w.u8(T_MOD);
@@ -770,23 +807,11 @@ impl ToWorklet {
             }
             T_KIT_DROP => ToWorklet::KitDrop(r.u32()?),
             T_COMMAND => ToWorklet::Command(read_command(&mut r)?),
-            T_LOAD => {
-                let image = match r.u8()? {
-                    0 => None,
-                    1 => Some(LoadImage::read(&mut r)?),
-                    _ => return Err(Malformed),
-                };
-                let kit = read_kit_ref(&mut r)?;
-                let mut patterns: [Vec<u8>; 4] = Default::default();
-                for p in &mut patterns {
-                    *p = r.bytes()?.to_vec();
-                }
-                ToWorklet::Load(Box::new(Load {
-                    image,
-                    kit,
-                    patterns,
-                }))
-            }
+            T_LOAD => ToWorklet::Load(Box::new(Load::read(&mut r)?)),
+            T_NEXT => ToWorklet::Next {
+                id: r.u32()?,
+                load: Box::new(Load::read(&mut r)?),
+            },
             T_MOD => ToWorklet::Mod(r.u32()?),
             T_PREVIEW_KIT => ToWorklet::PreviewKit {
                 kit: r.u32()?,
@@ -920,6 +945,9 @@ fn write_snapshot(w: &mut W, s: &Snapshot) {
     w.u32(s.loop_end);
     w.bool(s.stop_at_loop_end);
     w.u32(s.loop_ends);
+    w.bool(s.next_waiting);
+    w.u32(s.next_started);
+    w.u32(s.next_generation);
     w.u32(s.tempo);
     w.u8(s.shuffle);
     w.bool(s.vintage);
@@ -969,6 +997,9 @@ fn read_snapshot(r: &mut Rd) -> R<Snapshot> {
         loop_end: r.u32()?,
         stop_at_loop_end: r.bool()?,
         loop_ends: r.u32()?,
+        next_waiting: r.bool()?,
+        next_started: r.u32()?,
+        next_generation: r.u32()?,
         tempo: r.u32()?,
         shuffle: r.u8()?,
         vintage: r.bool()?,
@@ -1201,6 +1232,7 @@ mod tests {
                 bytes: [9; 12],
             },
             Command::PreviewStop,
+            Command::NextClear,
         ];
         for c in all {
             let mut a = W::default();
@@ -1235,6 +1267,9 @@ mod tests {
             loop_end: 1536,
             stop_at_loop_end: true,
             loop_ends: 3,
+            next_waiting: true,
+            next_started: 11,
+            next_generation: 6,
             tempo: 128_500,
             shuffle: 33,
             vintage: true,
@@ -1263,6 +1298,24 @@ mod tests {
             received: 42,
         };
         assert_eq!(FromWorklet::decode(&m.encode()).unwrap(), m);
+    }
+
+    /// Task-354: the waiting song goes as its id and the load's recipe.
+    #[test]
+    fn next_round_trip() {
+        let load = Load {
+            image: None,
+            kit: Some(4),
+            patterns: [vec![1, 2], vec![], vec![3], vec![4, 5, 6]],
+        };
+        let m = ToWorklet::Next {
+            id: 9,
+            load: Box::new(load.clone()),
+        };
+        match ToWorklet::decode(&m.encode()).unwrap() {
+            ToWorklet::Next { id, load: l } => assert_eq!((id, *l), (9, load)),
+            _ => panic!("not a Next"),
+        }
     }
 
     #[test]
