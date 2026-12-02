@@ -2090,10 +2090,14 @@ impl crate::app::App {
     /// Collection does (the unsaved-changes prompt first; a Cancel leaves radio mode off) and
     /// plays it; turning it off only stops the picking.
     pub fn web_toggle_radio(&mut self) {
-        let r = &mut self.web_radio;
-        if r.on {
-            *r = Radio {
+        if self.web_radio.on {
+            // the waiting song goes with it, and the ids go on (a dropped id is never reused)
+            if let Some(link) = &mut self.link {
+                link.clear_next();
+            }
+            self.web_radio = Radio {
                 seen: self.doc_serial,
+                queued_id: self.web_radio.queued_id,
                 ..Radio::default()
             };
             return;
@@ -2130,6 +2134,7 @@ impl crate::app::App {
         if self.web_radio.arming.take().is_some() {
             self.web_radio = Radio {
                 seen: self.doc_serial,
+                queued_id: self.web_radio.queued_id,
                 ..Radio::default()
             };
         } else {

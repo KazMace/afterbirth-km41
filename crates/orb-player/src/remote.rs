@@ -410,6 +410,7 @@ impl Player {
                     self.snapshot = *snapshot;
                     self.snapshot.frames += self.frames_base;
                     self.snapshot.generation += self.generation_base;
+                    self.snapshot.next_generation += self.generation_base;
                     self.applied = received;
                     while self.tail.front().is_some_and(|&(n, _)| n <= received) {
                         self.tail.pop_front();

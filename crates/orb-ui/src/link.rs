@@ -222,6 +222,9 @@ fn layout(row: usize) -> (usize, usize, usize) {
     }
 }
 
+/// How many dropped waiting song ids the link remembers ([`Link::clear_next`]).
+const DROPPED_KEPT: usize = 4;
+
 /// The bytes of a cleared 303 step: note 0, no flags, rest on (`Step303::default`).
 const CLEAR_303_STEP: [u8; 6] = [0, 0, 0, 0, 0, 1];
 
@@ -497,6 +500,11 @@ pub struct Link {
     /// The player generation of a started waiting song that did not become the open song
     /// ([`Link::refuse_next`]): its tracks are never taken as the open song's.
     refused: Option<u32>,
+    /// The ids of the waiting songs the page dropped ([`Link::clear_next`]) before the snapshots
+    /// showed it started: the drop may reach the player after the start (then it is a no-op), so
+    /// a later `next_started` of such an id is refused as well ([`Link::refresh_tracks`]). Ids are
+    /// never reused, so a stale value matches no other song.
+    dropped: Vec<u32>,
 }
 
 /// A waiting song the player was sent ([`Command::Next`]): what [`Link::next_started`] needs
@@ -597,6 +605,7 @@ impl Link {
             deferred: None,
             next: None,
             refused: None,
+            dropped: Vec::new(),
         }
     }
 
@@ -877,6 +886,10 @@ impl Link {
     ) -> Result<(), LoadRefused> {
         let engine = self.player.build(song, samples.clone())?;
         let loaded = std::array::from_fn(|t| engine.frame.seq.events(t).to_vec());
+        // an id that was dropped is a new song now
+        if let Some(i) = self.dropped.iter().position(|&d| d == id) {
+            self.dropped.remove(i);
+        }
         self.backlog.push_back(Command::Next { id, song: engine });
         self.flush();
         self.next = Some(NextSong {
@@ -894,7 +907,19 @@ impl Link {
 
     /// Drops the waiting song ([`Command::NextClear`]), if one was sent.
     pub fn clear_next(&mut self) {
-        if self.next.take().is_some() {
+        if let Some(n) = self.next.take() {
+            // the player may have started it since the page last looked: the clear is then a
+            // no-op, so its tracks are refused here, as [`Link::refuse_next`] does
+            let s = *self.player.snapshot();
+            if s.next_started == n.id {
+                self.refused = Some(s.next_generation);
+            } else {
+                // a few at most: the oldest goes first
+                if self.dropped.len() == DROPPED_KEPT {
+                    self.dropped.remove(0);
+                }
+                self.dropped.push(n.id);
+            }
             self.backlog.push_back(Command::NextClear);
             self.flush();
         }
@@ -922,8 +947,12 @@ impl Link {
         self.loaded_at = None;
         self.recorded_at = None;
         self.saved = None;
-        // the started song's generation
+        // the started song's generation; an older refusal or drop does not apply to it
         self.tracks_from = s.next_generation;
+        if self.refused == Some(s.next_generation) {
+            self.refused = None;
+        }
+        self.dropped.clear();
         self.show_song(song, panel);
         true
     }
@@ -1373,9 +1402,24 @@ impl Link {
         if !self.player.records() {
             return;
         }
+        let s = *self.player.snapshot();
+        // a dropped waiting song started after all: the drop came too late
+        if let Some(i) = self.dropped.iter().position(|&d| d == s.next_started)
+            && s.next_started != 0
+        {
+            self.refused = Some(s.next_generation);
+            self.dropped.remove(i);
+        }
         let t = self.player.tracks();
         let at = Some((t.generation, t.revision));
+        // the player started the waiting song and the page has not yet adopted or refused it
+        // ([`Link::next_started`], [`Link::refuse_next`]): its tracks are not the open song's
+        // yet, and a Save in this frame (`App::song_for_save`) must not take them
+        let undecided = s.next_started != 0
+            && s.next_generation == t.generation
+            && self.next.as_ref().is_some_and(|n| n.id == s.next_started);
         if t.generation >= self.tracks_from
+            && !undecided
             && Some(t.generation) != self.refused
             && at != self.loaded_at
         {
