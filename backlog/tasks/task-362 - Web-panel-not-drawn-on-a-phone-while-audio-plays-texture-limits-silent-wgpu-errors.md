@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@agent-complex'
 created_date: '2026-12-02T17:05:00Z'
-updated_date: '2026-12-02T18:32:00Z'
+updated_date: '2026-12-02T18:46:00Z'
 labels:
   - ui
 milestone: m-6
@@ -123,6 +123,8 @@ Review round 1 (2026-12-02, the supervisor's send-back), what was done:
 - Criterion 2 stays checked as it is (the supervisor's instruction): the user's word on the phone comes after the deploy.
 
 Supervisor, 2026-12-02: the user accepted the tablet check as done (the phone AVD resized with wm size 2160x3840 and density 560, DPR 3.5), answering "accept" to the supervisor's recommendation. The user's check on the real phone follows the deploy of b548bc6.
+
+Supervisor, 2026-12-02: after the deploy of b548bc6 the user reported on the real device that had shown the 8192/4096 start error: "works on real tablet in chrome now".
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
