@@ -447,3 +447,97 @@ fn a_device_out_of_the_mix_enters_the_preview_at_its_level() {
     }
     assert!(peak(&o[5].buses[0]) > 0.05);
 }
+
+/// task-364: the routing of a device out of Mix-L/R, its Delay box checked or not.
+fn delay_routing(c: usize, delay: bool) -> OutputRouting {
+    let mut r = OutputRouting::default();
+    r.to_mix[c] = false;
+    r.delay_to_mix[c] = delay;
+    r
+}
+
+/// task-364: a device alone in its song and sending to the delay (the 303-1 in `delay_303`, the
+/// 808's clap panned hard left in `delay_pan0`) out of Mix-L/R: with its Delay box checked its
+/// echoes are in the Mix and its bus is its dry tap on both sides; unchecked,
+/// the Mix is silent and the echoes are on its bus, the left and right echo on each side. The
+/// Mix with the echoes in it is the silent Mix plus the echoes times the master gain within
+/// the int16 output's truncation, at 44.1 kHz and resampled; the other buses do not change.
+#[test]
+fn a_device_with_its_delay_unchecked_has_its_echoes_on_its_own_output() {
+    for (song, c, rate) in [
+        ("delay_303", 0, 44_100),
+        ("delay_303", 0, 48_000),
+        ("delay_pan0", 2, 44_100),
+    ] {
+        let frames = rate as usize * 3;
+        let run = |delay: bool| {
+            let p = with_song(song);
+            p.set_routing(delay_routing(c, delay));
+            let mut core = activate(&p, rate);
+            let out = more(&p, &mut core, frames, 512);
+            // the master gain, settled (0x100138AE)
+            (out, core.audio().current().frame.state.master as f64)
+        };
+        let ((shared, m), (own, _)) = (run(true), run(false));
+        assert!(peak(&shared.mix) > 0.02, "{song}: the echoes in the Mix");
+        assert!(peak(&own.mix) < 1e-3, "{song}: the Mix: {}", peak(&own.mix));
+        // with the Delay checked the bus is the dry tap on both sides
+        let dry = &shared.buses[c];
+        assert!(dry.chunks(2).all(|f| f[0].to_bits() == f[1].to_bits()));
+        let echo: Vec<f32> = own.buses[c].iter().zip(dry).map(|(a, b)| a - b).collect();
+        assert!(peak(&echo) > 0.01, "{song}: the echoes on the bus");
+        for k in (0..AUX_OUTPUTS).filter(|&k| k != c) {
+            assert_eq!(
+                bits(&shared.buses[k]),
+                bits(&own.buses[k]),
+                "{song}: bus {k}"
+            );
+        }
+        assert!((0.3..1.0).contains(&m), "{song}: master gain {m}");
+        let worst = shared
+            .mix
+            .iter()
+            .zip(&own.mix)
+            .zip(&echo)
+            .map(|((&s, &o), &e)| ((s as f64 - o as f64 - m * e as f64) * 32768.0).abs())
+            .fold(0.0, f64::max);
+        assert!(worst <= 2.5, "{song} at {rate}: {worst} LSB");
+        if song == "delay_pan0" {
+            // panned hard left: the echoes on the left side
+            let side =
+                |s: usize| peak(&echo.iter().skip(s).step_by(2).copied().collect::<Vec<_>>());
+            assert!(side(0) > 100.0 * side(1), "{} {}", side(0), side(1));
+        }
+    }
+}
+
+/// task-364: the preview ignores the Delay boxes as it ignores the rest of the routing: with
+/// the 303-1 out of the Mix and its Delay unchecked, its Mix is bit-identical to the default
+/// routing's and every bus is silent; after it, the echoes are on the 303-1's bus again.
+#[test]
+fn the_preview_ignores_the_delay_boxes() {
+    let frames = 44_100;
+    let mut runs = vec![];
+    for r in [OutputRouting::default(), delay_routing(0, false)] {
+        let p = with_song("delay_303");
+        p.set_routing(r);
+        p.set_preview(true);
+        let mut core = activate(&p, 44_100);
+        let preview = more(&p, &mut core, frames, 333);
+        p.set_preview(false);
+        let after = more(&p, &mut core, frames, 333);
+        runs.push((preview, after));
+    }
+    let [(d, d_after), (o, o_after)] = &runs[..] else {
+        unreachable!()
+    };
+    assert!(peak(&d.mix) > 0.02);
+    assert_eq!(bits(&d.mix), bits(&o.mix));
+    assert!(o.buses.iter().flatten().all(|&x| x == 0.0));
+    // the echoes of the preview ring out in the Mix, the new ones are on the bus
+    assert_ne!(bits(&d_after.mix), bits(&o_after.mix));
+    let echo: Vec<f32> = (o_after.buses[0].iter().zip(&d_after.buses[0]))
+        .map(|(a, b)| a - b)
+        .collect();
+    assert!(peak(&echo) > 0.01);
+}

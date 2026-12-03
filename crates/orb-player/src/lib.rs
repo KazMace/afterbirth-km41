@@ -600,8 +600,18 @@ impl Player {
         samples: Option<Arc<SampleSet>>,
         call_frames: usize,
     ) -> (Player, Audio) {
+        Self::with_process(tables, samples, call_frames, ProcessState::new())
+    }
+
+    /// [`Player::with_call_frames`] on the process globals `process`, a fresh handle (the
+    /// plugin's has the per-channel echo lines, task-364, [`ProcessState::with_echo_lines`]).
+    pub fn with_process(
+        tables: Arc<Tables>,
+        samples: Option<Arc<SampleSet>>,
+        call_frames: usize,
+        process: ProcessState,
+    ) -> (Player, Audio) {
         let call_frames = call_frames.max(1);
-        let process = ProcessState::new();
         let current = Box::new(Engine::new(
             tables.clone(),
             Devices::implemented_with(samples, process.clone()),
@@ -1287,7 +1297,8 @@ impl Audio {
     /// The per-channel taps of the last engine call ([`Audio::enable_taps`]): frame i of
     /// channel c (0 303-1, 1 303-2, 2 808, 3 909) is `[TAP_WIDTH * i + c]`, the channel's mono
     /// bus after its inserts and before its level, pan and on switch, f32 (full scale 1.0, not
-    /// clamped); from `TAP_808` the drum machines' own outputs (task-300,
+    /// clamped); from `TAP_808` the drum machines' own outputs (task-300), from `TAP_ECHO`
+    /// the echoes of the channels whose Delay box is unchecked (task-364,
     /// [`orb_engine::frame::Taps`]). Zero for a faulting call. `None` while not enabled. The
     /// preview player is not in them.
     pub fn taps(&self) -> Option<&[f32]> {

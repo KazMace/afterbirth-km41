@@ -96,7 +96,7 @@
 
 use std::sync::Arc;
 
-use orb_engine::frame::{Gate, NoteClock, OutputRouting, TAP_WIDTH};
+use orb_engine::frame::{Gate, NoteClock, OutputRouting, TAP_ECHO, TAP_WIDTH};
 use orb_engine::seq::TEMPO_STEP;
 use orb_engine::song::Device;
 use orb_player::midi::{Action, Message, StandardMapping, Timed};
@@ -723,6 +723,17 @@ impl Engine {
     }
 }
 
+/// Side `s` (0 left, 1 right) of aux bus `c` at one engine frame of taps `t`: the bus's mono
+/// tap, and for a per-device bus its echoes on that side ([`crate::routing::device_side`],
+/// task-364).
+pub(crate) fn side(t: &[f32], c: usize, s: usize) -> f32 {
+    if c < DEVICE_OUTPUTS {
+        crate::routing::device_side(t[c], t[TAP_ECHO + 2 * c + s])
+    } else {
+        t[c]
+    }
+}
+
 /// The silent blocks [`settle`] renders: enough for the mixer's per-block gain smoothing
 /// (`g = f32(g*0.93 + t*0.07)`, 0x100136B7) to reach its f32 fixed point from the new song's
 /// 1e-6 (`0.93^k` below `2^-24` takes 230 blocks, after the first mixer update at block 6),
@@ -1025,9 +1036,9 @@ impl Core {
                     let t = &taps[*front][TAP_WIDTH * *pos..TAP_WIDTH * (*pos + 1)];
                     for (c, a) in aux.iter_mut().enumerate() {
                         if let Some([al, ar]) = a {
-                            // the mono tap on both sides
-                            al[at + k] = t[c];
-                            ar[at + k] = t[c];
+                            // the mono tap on both sides; a device's with its echoes (task-364)
+                            al[at + k] = side(t, c, 0);
+                            ar[at + k] = side(t, c, 1);
                         }
                     }
                     *pos += 1;

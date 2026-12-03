@@ -14,7 +14,7 @@
 
 use orb_engine::frame::TAP_WIDTH;
 
-use crate::core::{AuxOut, BLOCK, BlockOut};
+use crate::core::{AuxOut, BLOCK, BlockOut, DEVICE_OUTPUTS};
 
 /// The engine's rate.
 pub const ENGINE_RATE: u32 = 44_100;
@@ -213,14 +213,18 @@ impl Resampler {
             *or = (sr / 32768.0) as f32;
             for (c, a) in aux.iter_mut().enumerate() {
                 if let Some([al, ar]) = a {
-                    let mut s = 0.0f64;
-                    for (i, &k) in w.iter().enumerate() {
-                        let t = &self.taps[(first + i as i64) as usize & self.mask];
-                        s += k * t[c] as f64;
+                    // the mono tap on both sides; a device's with its echoes (task-364), each
+                    // side resampled
+                    let sides = if c < DEVICE_OUTPUTS { 2 } else { 1 };
+                    let mut s = [0.0f64; 2];
+                    for (side, s) in s.iter_mut().enumerate().take(sides) {
+                        for (i, &k) in w.iter().enumerate() {
+                            let t = &self.taps[(first + i as i64) as usize & self.mask];
+                            *s += k * crate::core::side(t, c, side) as f64;
+                        }
                     }
-                    // the mono tap on both sides
-                    al[at + j] = s as f32;
-                    ar[at + j] = s as f32;
+                    al[at + j] = s[0] as f32;
+                    ar[at + j] = s[sides - 1] as f32;
                 }
             }
             self.rem += self.num;
@@ -351,9 +355,11 @@ impl Converter {
 mod tests {
     use super::*;
     use crate::core::AUX_OUTPUTS;
+    use orb_engine::frame::TAP_ECHO;
 
     /// A sine of 100 engine frames, left, and its negation, right.
-    /// Its taps: channel c is the sample times `c + 1` (mono, on both sides of its bus).
+    /// Its taps: channel c is the sample times `c + 1` (mono, on both sides of its bus); each
+    /// device's echoes (task-364) the sample times 1/4 on the left and -1/4 on the right.
     struct Sine {
         k: u64,
         block: [i16; 2 * BLOCK],
@@ -379,7 +385,12 @@ mod tests {
                 f[0] = v;
                 f[1] = -v;
                 for (c, x) in t.iter_mut().enumerate() {
-                    *x = v as f32 / 32768.0 * (c + 1) as f32;
+                    let g = match c {
+                        c if c < TAP_ECHO => (c + 1) as f32,
+                        c if (c - TAP_ECHO).is_multiple_of(2) => 0.25,
+                        _ => -0.25,
+                    };
+                    *x = v as f32 / 32768.0 * g;
                 }
                 self.k += 1;
             }
@@ -435,10 +446,15 @@ mod tests {
                     "rate {rate}, bus {c}"
                 );
                 // both sides of the bus are the left sample times c + 1 (the main output's
-                // right is the negated sample)
-                let g = (c + 1) as f32;
+                // right is the negated sample), a device's with its echoes, +1/4 on the left
+                // and -1/4 on the right
+                let e = if c < DEVICE_OUTPUTS { 0.25 } else { 0.0 };
                 for (j, (&x, &m)) in b.iter().zip(&main).enumerate() {
-                    let want = if j % 2 == 0 { m * g } else { -m * g };
+                    let want = if j % 2 == 0 {
+                        m * ((c + 1) as f32 + e)
+                    } else {
+                        -m * ((c + 1) as f32 - e)
+                    };
                     assert!((x - want).abs() < 1e-6, "rate {rate}, bus {c}, sample {j}");
                 }
             }

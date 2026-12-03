@@ -24,7 +24,7 @@ mod tests;
 
 use std::sync::Arc;
 
-use crate::process::ProcessState;
+use crate::process::{EchoLines, ProcessState};
 use crate::samples::{Retired, SampleSet};
 use crate::seq::Sequencer;
 use crate::song;
@@ -517,6 +517,28 @@ pub trait SendEffect: SongDevice {
     /// [`Frame::out_end`].
     fn stack_word(&self, _out_end: Option<i32>, prev: Option<i32>) -> Option<i32> {
         prev
+    }
+    /// Not in the original (task-364, the plugin's Output Routing Delay boxes): after
+    /// [`SendEffect::process`] of the same block, the per-channel echo lines. Channel c's line
+    /// starts (cleared to 0) when `start[c]` and it is not live; a live line reads its own send
+    /// `sends[c]` as the shared line reads the send bus, writes its echo into `outs[2c]` (left)
+    /// and `outs[2c + 1]` (right) instead of the master, and empties `sends[c]` to 0 (no
+    /// guard, [`EchoLines`]); a line that is not live gives 0. A send effect without lines
+    /// (this default) stops every line and gives 0.
+    fn echoes(
+        &mut self,
+        lines: &EchoLines,
+        _start: [bool; 4],
+        sends: &mut [Block; 4],
+        outs: &mut [Block],
+    ) {
+        lines.stop_all();
+        for s in sends.iter_mut() {
+            s.fill(0.0);
+        }
+        for o in outs.iter_mut() {
+            o.fill(0.0);
+        }
     }
 }
 
@@ -1021,9 +1043,17 @@ pub type Taps = [Block; TAP_WIDTH];
 pub const TAP_808: usize = 4;
 /// The first tap of the 909's own outputs.
 pub const TAP_909: usize = TAP_808 + crate::tr808::OUTPUTS.len();
+/// Not in the original (task-364): the first of the echo taps, two per mixer channel, the left
+/// and right echo of channel c at `TAP_ECHO + 2c` and `TAP_ECHO + 2c + 1`: its echoes when its
+/// Delay box is unchecked ([`OutputRouting::delay_to_mix`]), else 0. The taps before it are one
+/// per plugin aux output.
+pub const TAP_ECHO: usize = TAP_909 + crate::tr909::OUTPUTS.len();
 /// The tap values one frame of [`Engine::render_taps`] holds: one per mixer channel, then one
-/// per drum output.
-pub const TAP_WIDTH: usize = TAP_909 + crate::tr909::OUTPUTS.len();
+/// per drum output, then the echoes.
+pub const TAP_WIDTH: usize = TAP_ECHO + 2 * 4;
+/// The bits of [`OutputRouting::to_bits`]: one per tap before [`TAP_ECHO`], then one per mixer
+/// channel's Delay box.
+pub const ROUTING_BITS: usize = TAP_ECHO + 4;
 
 /// The taps of mixer channel c's own outputs (the 808's and the 909's; empty for the 303s).
 pub const fn drum_taps(c: usize) -> std::ops::Range<usize> {
@@ -1048,6 +1078,11 @@ pub struct OutputRouting {
     pub to_808: [bool; crate::tr808::OUTPUTS.len()],
     /// The same for the 909 ([`crate::tr909::OUTPUTS`]).
     pub to_909: [bool; crate::tr909::OUTPUTS.len()],
+    /// Not in ReWire (task-364, the Delay boxes): mixer channel c's delay send goes to the
+    /// shared send bus, so its echoes are in Mix-L/R. Off, the send goes to the channel's own
+    /// echo line ([`EchoLines`], when its process has them), whose echoes are its echo taps
+    /// ([`TAP_ECHO`]) and not in the master.
+    pub delay_to_mix: [bool; 4],
 }
 
 impl Default for OutputRouting {
@@ -1056,6 +1091,7 @@ impl Default for OutputRouting {
             to_mix: [true; 4],
             to_808: [true; crate::tr808::OUTPUTS.len()],
             to_909: [true; crate::tr909::OUTPUTS.len()],
+            delay_to_mix: [true; 4],
         }
     }
 }
@@ -1070,22 +1106,29 @@ impl OutputRouting {
         }
     }
 
-    /// The routing as bits, bit k for tap k ([`Taps`]: the mixer channels to the Mix, then
-    /// the 808's and the 909's outputs to their bus); set is in, the default all set.
+    /// The routing as bits, bit k for tap k before [`TAP_ECHO`] ([`Taps`]: the mixer channels
+    /// to the Mix, then the 808's and the 909's outputs to their bus), then bit
+    /// `TAP_ECHO + c` for channel c's Delay box; set is in, the default all set.
     pub fn to_bits(&self) -> u32 {
-        let all = self.to_mix.iter().chain(&self.to_808).chain(&self.to_909);
+        let all = self
+            .to_mix
+            .iter()
+            .chain(&self.to_808)
+            .chain(&self.to_909)
+            .chain(&self.delay_to_mix);
         all.enumerate()
             .fold(0, |b, (k, &on)| b | ((on as u32) << k))
     }
 
-    /// [`OutputRouting::to_bits`] back; bits past [`TAP_WIDTH`] are ignored.
+    /// [`OutputRouting::to_bits`] back; bits past [`ROUTING_BITS`] are ignored.
     pub fn from_bits(bits: u32) -> OutputRouting {
         let mut r = OutputRouting::default();
         let all = r
             .to_mix
             .iter_mut()
             .chain(&mut r.to_808)
-            .chain(&mut r.to_909);
+            .chain(&mut r.to_909)
+            .chain(&mut r.delay_to_mix);
         for (k, on) in all.enumerate() {
             *on = bits & (1 << k) != 0;
         }
@@ -1093,7 +1136,7 @@ impl OutputRouting {
     }
 }
 
-const _: () = assert!(TAP_WIDTH <= 32, "the routing's bits fit a u32");
+const _: () = assert!(ROUTING_BITS <= 32, "the routing's bits fit a u32");
 
 /// The drum machine's own outputs of one block ([`ChannelDevice::process_split`],
 /// [`crate::drums::render_split`]): `outs[o]` is output o's block, `to_bus[o]` whether its
@@ -1143,6 +1186,9 @@ pub struct Frame {
     pub routing: OutputRouting,
     /// Not in the original: where the drum outputs a block renders without taps go.
     scratch: Box<Taps>,
+    /// Not in the original (task-364): each mixer channel's own send bus, for its echo line
+    /// ([`OutputRouting::delay_to_mix`] off), 0 between blocks (no guard, [`EchoLines`]).
+    echo_send: [Block; 4],
 }
 
 /// What [`Engine::set_note_clock`] does to the note-mode clock ([`Frame::note_clock`]).
@@ -1208,6 +1254,7 @@ impl Frame {
             note_clock: None,
             routing: OutputRouting::default(),
             scratch: Box::new([[0.0; BLOCK]; TAP_WIDTH]),
+            echo_send: [[0.0; BLOCK]; 4],
         }
     }
 
@@ -1363,6 +1410,8 @@ impl Frame {
         let bus = &mut self.bus;
         let routing = self.routing;
         let copy = taps.is_some();
+        // task-364: the per-channel echo lines, when the process has them
+        let echo = self.devices.process.echo_lines().is_some();
         for (c, ch) in self.state.channels.iter_mut().enumerate() {
             // task-300: the drum machine's own outputs, when they are tapped or some leave the
             // bus; else the export's render
@@ -1437,9 +1486,15 @@ impl Frame {
             if v > ch.peak {
                 ch.peak = v;
             }
-            // 0x10013650: send += bus * sendGain
+            // 0x1001364A..0x1001369D (entered at 0x10013650): send += bus * sendGain; task-364:
+            // into the channel's own send bus when its Delay box is unchecked
+            let send = if echo && !routing.delay_to_mix[c] {
+                &mut self.echo_send[c]
+            } else {
+                &mut self.state.send
+            };
             let sg = ch.send as f64;
-            for (s, &b) in self.state.send.iter_mut().zip(bus.iter()) {
+            for (s, &b) in send.iter_mut().zip(bus.iter()) {
                 *s = st(b as f64 * sg + *s as f64);
             }
             // task-300: a channel out of Mix-L/R skips the smoothing and the pan and mix loop,
@@ -1473,6 +1528,28 @@ impl Frame {
         ctx.stack_word = None;
         self.devices.delay.process(&mut self.state.send, l, r, &ctx);
         self.stack_word = self.devices.delay.stack_word(self.out_end, self.stack_word);
+        // task-364: the echo lines of the channels whose echoes leave the Mix, with this
+        // block's delay settings; their echoes go to the echo taps, not to the master
+        let outs = match taps {
+            Some(t) => Some(&mut t[TAP_ECHO..]),
+            None if echo => Some(&mut self.scratch[TAP_ECHO..]),
+            None => None,
+        };
+        if let Some(outs) = outs {
+            let start = routing.delay_to_mix.map(|on| !on);
+            match self.devices.process.echo_lines() {
+                Some(lines) if lines.any_live() || start.contains(&true) => {
+                    self.devices
+                        .delay
+                        .echoes(lines, start, &mut self.echo_send, outs);
+                }
+                _ => {
+                    for o in outs.iter_mut() {
+                        o.fill(0.0);
+                    }
+                }
+            }
+        }
         // 0x10013883: the compressor on the master
         if self.state.master_comp {
             self.devices.comp.process_stereo(l, r, &ctx);

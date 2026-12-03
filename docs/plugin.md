@@ -2004,7 +2004,8 @@ state's keys and the window all follow it. Each entry has a stable `id` (the sta
 a `name` (the window's box) and a `bus` (the bus name).
 
 **The window.** Three columns of checkboxes, each labeled with its output's name: "To
-Mix-L/R" (303-1, 303-2, 808, 909), "To 808" (BD .. CY) and "To 909" (BD .. RC). A box's
+Mix-L/R" (303-1, 303-2, 808, 909, each with its Delay box under it, task-364, below), "To 808"
+(BD .. CY) and "To 909" (BD .. RC). A box's
 tooltip is its output's VST3 bus index, "#N" (Mix is bus 0: 303-1 is #1, 808 BD #5, 909 RC
 #26). The user's review of 2026-11-25 took the numbers off the labels: REAPER numbers the
 plugin's channels flat from 1 (Mix 1/2, bus n 2n+1/2n+2), so they did not match what REAPER
@@ -2037,6 +2038,68 @@ in `docs/rewire.md` section 4):
 - **The defaults**: with every box checked, the Mix and the four device outputs are bit-identical
   to task-256's (the corpus, `tests/outputs.rs`). The corpus renders (`Engine::render`) never
   compute the drum outputs: the export's render is unchanged.
+
+**The Delay boxes (task-364, the user's design of 2026-12-03).** Not in ReWire: there a routed
+device's echoes stay in Mix-L/R (its send at 0x1001364A runs, the delay's return at 0x10013844
+goes to the master buses only, `docs/rewire.md` section 4), so in a DAW the device was split
+over two tracks. Under each device of "To Mix-L/R" is a "Delay" box, indented as a sub-item,
+whose tooltip says where the echoes go now: "Echoes routed to Mix-L/R" checked, "Echoes routed
+to 303-1" (the device's name) unchecked (`routing_window::delay_tooltip`). The window's header
+is the user's wording of the review of 2026-12-03 (`routing_window::HEADER`), wrapped to the
+three columns' width: "Each checkbox is one of the plugin's outputs." / "Unchecked, an output
+leaves the Mix or the instrument's channel." / "Delay checkbox changes where delay's echoes are
+routed: the Mix or the instrument's channel."
+- **Checked** (the default): the channel's send goes to the shared send bus, as before. With
+  the device unchecked this is task-300's behavior, unchanged.
+- **Unchecked**: the channel's send (`send += bus * sendGain`, the same expression and order:
+  the loop 0x1001364A..0x1001369D, entered at 0x10013650, `docs/rewire.md` section 4) goes
+  into the channel's own send block (`Frame::echo_send`) instead of the shared bus, and the
+  channel's own echo line runs it: after the shared delay's block (0x10013844),
+  `SendEffect::echoes` (`delay.rs`) runs the loop of 0x1000FA34 with that block's values of the
+  shared delay (the length, the feedback `f32(fb * (1/127))`, the smoothed pan gains `gl`, `gr`
+  unrounded, the read and write positions): per sample `x = line[rd]`, left
+  `f32(x * gl)`, right `f32(x * gr)`, `line[w] = f32(x * fb + send)`. So the echo has the delay's
+  time, feedback and pan, and the channel's send level (`send x level`) as in the Mix. The echo
+  is not in the master, so the master compressor and the master gain do not apply to it, as
+  they do not to the device's dry tap. Mix-L/R then has nothing of the channel.
+- **The device's bus**: its L side is `f32(tap + echoL)`, its R side `f32(tap + echoR)`
+  (`routing::device_side`; the tap itself while the echo is exactly 0, so a -0.0 tap stays
+  -0.0), at 44.1 kHz, and each side resampled on its own at other rates. The echoes travel as
+  8 more taps (`frame::TAP_ECHO` = 26, left and right of channel c at `26 + 2c` and `27 + 2c`,
+  `TAP_WIDTH` 34); the 26 aux buses are unchanged.
+- **The lines** (`process::EchoLines`): four lines of 131072 f32 cells (atomics, as the shared
+  line), 2 MiB, made by `ProcessState::with_echo_lines` when the plugin's player is made at the
+  activation (`instance.rs`, `Player::with_process`), on the main thread, and shared by every
+  song of the player: nothing is allocated on a toggle. An engine without them (the CLI, the
+  corpus and export renders, the standalone, the web page) ignores the Delay boxes. A line and
+  its send carry no 1e-6 guard (the shared line's denormal guard), so the echoes of the lines
+  and of the shared line sum to the shared line's echoes within f32 rounding.
+- **When a line runs**: from the block its Delay box is unchecked (cleared to 0 then) until the
+  delay is disabled (its block refills the shared line, 0x1000FAD1) or slot 6 refills the shared
+  line (a song switch, msg 33, `ProcessState::refill_delay_line`). Checking the box again sends
+  the channel's new echoes to the shared line, and the line runs on with an empty send, so the
+  echoes already in it ring out on the device's output, as the echoes already in the shared line
+  ring out in the Mix when the box is unchecked (the in-flight echoes stay where they were sent;
+  the user's decision of 2026-12-03, task-365, option A).
+- **The coupling** (`routing_window::toggle`): checking a device checks its Delay, unchecking a
+  Delay unchecks its device, unchecking a device leaves its Delay, and a Delay may be checked
+  with its device unchecked. The reachable states are (on, on), (off, on) and (off, off); a
+  state that has a device on and its Delay off (only by hand) restores with the Delay on
+  (`routing::from_saved`). The engine takes any combination.
+- **The preview** ignores the Delay boxes with the rest of the routing (`OutputRouting::default()`
+  and zero taps); a line already running runs on unheard.
+- **With every Delay box checked** nothing changes: the shared send bus gets the same terms in
+  the same order, no line runs, the echo taps are 0 and the device buses are the taps exactly.
+  The corpus, export_equal and the outputs tests are unchanged.
+- Tests: `crates/orb-engine/src/frame/tests.rs` (`every_delay_box_checked_is_the_shared_delay`,
+  `an_unchecked_delay_box_moves_the_echoes_to_the_channels_output`: the master equals the
+  channel not sending, bit for bit, and the master plus the echoes times the master gain is
+  the shared delay's within 4 f32 epsilons; `the_echo_lines_run_without_taps_too`,
+  `echoes_in_flight_ring_out_where_they_were_sent`), `crates/orb-plugin/tests/outputs.rs`
+  (`a_device_with_its_delay_unchecked_has_its_echoes_on_its_own_output`: `delay_303` and
+  `delay_pan0`, the Mix silent, the echoes on the bus, within 2.5 LSB of the shared Mix at 44.1
+  and 48 kHz; `the_preview_ignores_the_delay_boxes`), `src/routing.rs`, `tests/state.rs`,
+  `tests/editor.rs`, `src/resample.rs`, `tests/no_alloc.rs`.
 
 **The preview** (section 4.2; task-358, the user's decision of 2026-12-02) ignores the routing:
 with the routing set up for the aux outputs, the preview would otherwise be partly or wholly
@@ -2081,9 +2144,12 @@ aux track loses its device).
 
 **The state.** The boxes are saved in the `orb` object as `routing`, an object of the box's key
 to a bool: "mix.303-1", "mix.303-2", "mix.808", "mix.909", then each drum output's id
-("808.bd" .. "808.cy", "909.bd" .. "909.rc"; `routing::ROUTING_IDS`). The keys never change once
-released (the names may). A key that is absent is checked, an unknown key is ignored, so a state
-of the released build (v2026.1118.0919, no `routing`) restores with every box checked. They are
+("808.bd" .. "808.cy", "909.bd" .. "909.rc"), then the Delay boxes, "delay.303-1",
+"delay.303-2", "delay.808", "delay.909" (task-364; `routing::ROUTING_IDS`, bit k of
+`OutputRouting::to_bits`, 30 bits). The keys never change once released (the names may). A key
+that is absent is checked, an unknown key is ignored, so a state of the released build
+(v2026.1118.0919, no `routing`) restores with every box checked, and one of task-300 with
+every Delay box checked. They are
 not parameters: the parameter ids and `tests/param_ids.txt` are unchanged.
 
 **nice-plug 0.4.2 with 26 aux buses.** The caveats of section 13 apply to all 26 buses: process

@@ -199,8 +199,12 @@ fn session(rate: u32) {
         set(&p, "g20", 10 * k as i32);
         set(&p, "d5c1", 1 + k as i32);
         set(&p, "d7c6", (k % 2) as i32);
-        // task-300: Options > Output Routing, a device out of the Mix and drums off their bus
-        p.set_routing(OutputRouting::from_bits(!(0b1001_0000_0101 << k)));
+        // task-300: Options > Output Routing, a device out of the Mix and drums off their bus;
+        // task-364: a Delay box unchecked (its echo line starts) and checked again
+        let delay = orb_engine::frame::TAP_ECHO + k % 4;
+        p.set_routing(OutputRouting::from_bits(
+            !(0b1001_0000_0101 << k) & !(1 << delay),
+        ));
         events += run(&p, &mut core, &mut h, 3000, buf);
     }
     // Gate Pattern Mode (task-218) from frame 60000: the gates open, switch and close with the
