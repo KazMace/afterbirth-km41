@@ -25,7 +25,8 @@
 //! - **Host sync.** The PCF's step follows the song position's tick (0x10016756) and the delay's
 //!   length the tempo (0x1000F7E2). Block `m`'s tick is the instrument's: the host's tick (192 a
 //!   quarter note) at the block's first frame plus the clock's advance `tempo * TEMPO_STEP`,
-//!   truncated, while the host plays and reports its position; otherwise the clock runs free at the
+//!   truncated, while the host plays and reports its position (extrapolated from the first call of
+//!   the host's run, `crate::core::HostClock`, task-263); otherwise the clock runs free at the
 //!   tempo from where it was. The tempo is the host's (BPM * 1000, rounded), 120 BPM when the host
 //!   reports none.
 //! - **Settle.** At the activation [`SETTLE`] silent blocks run at tick 0 with the parameters (and
@@ -52,7 +53,7 @@ use orb_engine::seq::{TEMPO_STEP, trunc};
 use orb_engine::song::Device;
 use orb_engine::tables::Tables;
 
-use crate::core::HostTransport;
+use crate::core::{HostClock, HostTransport};
 use crate::instance::{self, HostParam};
 use crate::params::{self, Kind as ParamKind, Spec, Target};
 use crate::resample::{Converter, ENGINE_RATE};
@@ -405,6 +406,8 @@ pub struct FxCore {
     /// The host frames processed since the activation.
     frame: u64,
     call: Call,
+    /// The host's position from the calls, as the instrument's (task-263).
+    clock: HostClock,
 }
 
 impl FxCore {
@@ -447,6 +450,7 @@ impl FxCore {
             meter_index: 0,
             frame: 0,
             call: Call::default(),
+            clock: HostClock::default(),
         };
         // the settle: silent blocks at tick 0, not heard
         for _ in 0..SETTLE {
@@ -498,8 +502,10 @@ impl FxCore {
         self.block_tempo = tempo;
         if let Some(p) = t.pos_beats.filter(|p| t.playing && p.is_finite()) {
             let bpm = tempo as f64 / 1000.0;
-            let beats = p + (h - self.call.start as f64) * bpm / 60.0 / self.rate as f64;
+            let beats = self.clock.beats(self.call.start, p, bpm, self.rate, h);
             self.pos = (beats * TICKS_PER_BEAT).clamp(0.0, MAX_TICK);
+        } else {
+            self.clock.reset();
         }
         // the clock's advance (`sub_1001EF20`: pos + tempo * TEMPO_STEP)
         self.pos = (self.pos + tempo as i32 as f64 * TEMPO_STEP).min(MAX_TICK);

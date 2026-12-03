@@ -47,7 +47,8 @@
 //! Each call records the host's transport at its first frame ([`HostTransport`]). Engine block
 //! `m` belongs to host timeline frame `h = 64m * rate / 44100`; before it renders, the host's
 //! tempo and position at `h` are taken from the last record that starts at or before `h`
-//! (extrapolated at its tempo while the host plays):
+//! (extrapolated at its tempo while the host plays, from the first record of the run of
+//! records that agree with it, `HostClock`, task-263):
 //!
 //! - the tempo (song msg 35 `{4, v}`) is the host's, rounded to BPM*1000, or the song's when the
 //!   host reports none;
@@ -160,6 +161,50 @@ struct Record {
     t: HostTransport,
 }
 
+/// How far, in host frames, a call's position may lie from where the anchor's position and
+/// tempo put it and still continue the anchor's run ([`HostClock`]): a thousandth of a frame,
+/// far above the rounding of an f64 position (2^-52 relative) and far below any seek or loop.
+const ANCHOR_TOLERANCE_FRAMES: f64 = 1.0e-3;
+
+/// The host's position while it plays, extrapolated at its tempo (task-263): the beat at host
+/// frame `h` is `p + (h - start) * bpm / 60 / rate` from an anchor, a call that starts at host
+/// frame `start` at beat `p`. The anchor is the first call of a run of calls that agree with
+/// it: the same tempo and a position within [`ANCHOR_TOLERANCE_FRAMES`] of the anchor's
+/// extrapolated to the call's start. A call that does not agree (a seek, a loop, a tempo
+/// change, a start) is the new anchor, and a host that stops or reports no position ends the
+/// run. Each call's own position is a rounded f64 that differs from the anchor's extrapolation
+/// by an ULP or two, so a block extrapolated from the call in force came out on either side of
+/// an exact tick (768.0 or 767.9999999999999) by where the host had split its calls; from the
+/// anchor the block's position depends on the host's timeline alone.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct HostClock {
+    /// The anchor's start, beat and BPM.
+    anchor: Option<(u64, f64, f64)>,
+}
+
+impl HostClock {
+    /// The beat at host frame `h` (at `rate`) for the call that starts at host frame `start` at
+    /// beat `p` and `bpm` (positive, finite).
+    pub(crate) fn beats(&mut self, start: u64, p: f64, bpm: f64, rate: u32, h: f64) -> f64 {
+        let at = |(s, b, t): (u64, f64, f64), x: f64| b + (x - s as f64) * t / 60.0 / rate as f64;
+        let keeps = self.anchor.is_some_and(|a| {
+            a.2 == bpm
+                && a.0 <= start
+                && (at(a, start as f64) - p).abs()
+                    <= ANCHOR_TOLERANCE_FRAMES * bpm / 60.0 / rate as f64
+        });
+        if !keeps {
+            self.anchor = Some((start, p, bpm));
+        }
+        at(self.anchor.unwrap_or((start, p, bpm)), h)
+    }
+
+    /// The host stops or reports no position: the run ends.
+    pub(crate) fn reset(&mut self) {
+        self.anchor = None;
+    }
+}
+
 /// The notes 0..31 held on one section's channel in Gate Pattern Mode, oldest first.
 #[derive(Clone, Copy, Debug, Default)]
 struct Held {
@@ -220,6 +265,8 @@ struct Engine {
     records: Box<[Record]>,
     next: usize,
     len: usize,
+    /// The host's position from the records (task-263).
+    clock: HostClock,
     /// The block before followed the host's position, which was `last_tick`.
     following: bool,
     last_tick: f64,
@@ -460,10 +507,13 @@ impl Engine {
         let host_tick = match rec.t.pos_beats {
             Some(p) if rec.t.playing && p.is_finite() => {
                 let bpm = host_tempo.unwrap_or(tempo as f64 / 1000.0);
-                let beats = p + (h - rec.start as f64) * bpm / 60.0 / self.rate as f64;
+                let beats = self.clock.beats(rec.start, p, bpm, self.rate, h);
                 Some((beats * TICKS_PER_BEAT).clamp(0.0, MAX_TICK))
             }
-            _ => None,
+            _ => {
+                self.clock.reset();
+                None
+            }
         };
         let tick = match host_tick {
             Some(t) if !self.preview && host_plays => t,
@@ -768,6 +818,7 @@ impl Core {
                 records: vec![Record::default(); RECORDS].into_boxed_slice(),
                 next: 0,
                 len: 0,
+                clock: HostClock::default(),
                 following: false,
                 last_tick: 0.0,
                 host_was_playing: false,
@@ -984,5 +1035,85 @@ impl Core {
             }
             Out::Resampled(rs) => rs.fill(l, r, aux, at, &mut self.engine),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HostClock;
+
+    /// The host's own position at host frame `f`, rolling from beat `b` at frame `s`.
+    fn host(s: u64, b: f64, bpm: f64, rate: u32, f: u64) -> f64 {
+        b + (f - s) as f64 * bpm / 60.0 / rate as f64
+    }
+
+    /// The extrapolation from one call: `p` at frame `s`, the beat at `h`.
+    fn from(s: u64, p: f64, bpm: f64, rate: u32, h: f64) -> f64 {
+        p + (h - s as f64) * bpm / 60.0 / rate as f64
+    }
+
+    /// task-263: block 1323 at 48 kHz (host frame 92160) at 125 BPM is bar 2's tick, 768,
+    /// whatever the calls; extrapolated from the call in force (here the last call that starts
+    /// before the block's frame: a block renders ahead, in an earlier call) it was not.
+    #[test]
+    fn the_block_tick_does_not_depend_on_the_calls() {
+        let (rate, bpm, h) = (48_000, 125.0, 92_160.0);
+        let mut by_call = Vec::new();
+        for buf in [128u64, 256, 512, 1024, 2048] {
+            let mut c = HostClock::default();
+            let mut start = 0;
+            let mut tick = None;
+            while (start as f64) < h {
+                let p = host(0, 0.0, bpm, rate, start);
+                let t = c.beats(start, p, bpm, rate, h) * 192.0;
+                if (start + buf) as f64 >= h {
+                    tick = Some(t);
+                    by_call.push(from(start, p, bpm, rate, h) * 192.0);
+                }
+                start += buf;
+            }
+            assert_eq!(tick, Some(768.0), "calls of {buf}");
+        }
+        // the old extrapolation, from the call in force, landed on either side
+        assert!(by_call.contains(&768.0), "{by_call:?}");
+        assert!(by_call.contains(&767.9999999999999), "{by_call:?}");
+    }
+
+    /// The first call of a run is its own anchor (the old value, bit for bit); a seek, a tempo
+    /// change and a stop start a new run.
+    #[test]
+    fn a_jump_a_tempo_change_or_a_stop_reanchors() {
+        let rate = 44_100;
+        let mut c = HostClock::default();
+        let (p, h) = (3.3, 1000.5);
+        assert_eq!(
+            c.beats(500, p, 120.0, rate, h),
+            from(500, p, 120.0, rate, h)
+        );
+        // the run goes on: the anchor's extrapolation, not the call's
+        let q = host(500, p, 120.0, rate, 900);
+        assert_eq!(
+            c.beats(900, q, 120.0, rate, h),
+            from(500, p, 120.0, rate, h)
+        );
+        // a seek by a hundredth of a frame is a new anchor
+        let s = q + 0.01 * 120.0 / 60.0 / rate as f64;
+        assert_eq!(
+            c.beats(900, s, 120.0, rate, h),
+            from(900, s, 120.0, rate, h)
+        );
+        // a tempo change at the same position
+        let a = host(900, s, 120.0, rate, 1000);
+        assert_eq!(
+            c.beats(1000, a, 130.0, rate, 1200.0),
+            from(1000, a, 130.0, rate, 1200.0)
+        );
+        // a stop ends the run: the next start is its own anchor
+        c.reset();
+        let b = host(1000, a, 130.0, rate, 5000);
+        assert_eq!(
+            c.beats(5000, b, 130.0, rate, 5100.0),
+            from(5000, b, 130.0, rate, 5100.0)
+        );
     }
 }

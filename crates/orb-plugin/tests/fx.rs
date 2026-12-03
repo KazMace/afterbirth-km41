@@ -743,3 +743,29 @@ fn another_rate_runs_the_effect_as_44_1_khz() {
         assert!(diff(&y48, &x48).is_some(), "{e:?}: not the dry input");
     }
 }
+
+/// task-263: the host rolls from beat 0 at 125 BPM, where a block's tick after the clock's
+/// advance is exactly a PCF step's (768, block 1322 at 44.1 kHz); calls of any size give the
+/// same output, at 44.1 and at 48 kHz.
+#[test]
+fn buffer_sizes_give_the_same_pcf_steps_on_an_exact_tick() {
+    let e = Effect::Pcf;
+    let values = with(defaults(e), "pcf.wave", 0);
+    for rate in [44_100u32, 48_000] {
+        let n = 4 * rate as usize;
+        let input = signal(n, 7);
+        let render = |buf: usize| {
+            let shared = std::sync::Arc::new(FxShared::default());
+            let mut core = FxCore::new(e, rate, &values, shared);
+            let (mut l, mut r) = (input.clone(), input.clone());
+            run(&mut core, &mut l, &mut r, buf, &values, |f| {
+                rolling(125.0, 0.0, rate, f)
+            });
+            l
+        };
+        let want = render(64);
+        for buf in [256, 512, 1024] {
+            assert_eq!(diff(&want, &render(buf)), None, "{rate} Hz, calls of {buf}");
+        }
+    }
+}
