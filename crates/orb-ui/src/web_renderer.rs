@@ -1,7 +1,7 @@
 //! The web page's renderer (task-360, task-362, `docs/web.md` section 7.7): the query that
 //! forces WebGL2, the start error's text, the texture limit the page asks the device for, the
-//! canvas's largest CSS size under it and the text of a wgpu error. Plain functions, tested
-//! natively; `web.rs` uses them.
+//! canvas's largest CSS size under it, the text of a wgpu error and of a lost WebGPU device
+//! (task-363). Plain functions, tested natively; `web.rs` uses them.
 //!
 //! eframe draws the page with wgpu. egui-wgpu asks for WebGPU and WebGL2 and drops WebGPU when
 //! `navigator.gpu.requestAdapter()` gives no adapter
@@ -91,6 +91,18 @@ pub fn uncaptured_error(error: &str) -> String {
          console has the details.\n\n{}\n\nReload the page to start again.",
         error.trim_end()
     )
+}
+
+/// The text of the page's error box for a lost WebGPU device (task-363; the device's lost
+/// callback, `web::device_lost`): the context-lost box's words (index.html), and the browser's
+/// message under them when it gave one.
+pub fn device_lost(message: &str) -> String {
+    let text = "The browser lost the page's graphics (its GPU process stopped or was reset), so \
+                the panel cannot be drawn. Reload the page to start again.";
+    match message.trim() {
+        "" => text.to_string(),
+        m => format!("{text}\n\n{m}"),
+    }
 }
 
 #[cfg(test)]
@@ -187,6 +199,18 @@ mod tests {
         assert!(
             t.contains("Caused by:\n  In Device::create_texture\n\nReload"),
             "{t}"
+        );
+    }
+
+    #[test]
+    fn a_lost_device_says_so_and_keeps_the_browsers_message() {
+        let t = device_lost("");
+        assert!(t.starts_with("The browser lost the page's graphics"), "{t}");
+        assert!(t.ends_with("Reload the page to start again."), "{t}");
+        assert_eq!(device_lost(" \n"), t);
+        assert_eq!(
+            device_lost("Device was destroyed."),
+            format!("{t}\n\nDevice was destroyed.")
         );
     }
 }

@@ -1070,6 +1070,13 @@ thread_local! {
     static CANVAS_MAX: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
     /// The wgpu errors no error scope caught ([`uncaptured_error`]).
     static GPU_ERRORS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The WebGPU device was lost ([`device_lost`]).
+    static DEVICE_LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The page is being left or reloaded (between `pagehide` and `pageshow`): a lost device
+    /// shows no box then.
+    static PAGE_HIDDEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// `?debug-device-lost` destroyed the device: its `Destroyed` reason shows the box.
+    static DEBUG_DESTROYED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(feature = "app")]
@@ -1088,11 +1095,48 @@ fn uncaptured_error(error: &str) {
     if n == GPU_ERRORS_LOGGED {
         web_sys::console::error_1(&"OpenRB-338: further wgpu errors are not logged".into());
     }
-    if n == 1 {
+    // (after a lost device its box stays: the loss says more than what follows from it)
+    if n == 1 && !DEVICE_LOST.get() {
         if let Some(l) = document().and_then(|d| d.get_element_by_id("orb-loading")) {
             l.remove();
         }
         show_error_box(&crate::web_renderer::uncaptured_error(error));
+    }
+}
+
+#[cfg(feature = "app")]
+/// The WebGPU device was lost (task-363, the device's lost callback: the `GPUDevice.lost`
+/// promise resolved): neither egui-wgpu nor eframe makes a new device, so the canvas would stay
+/// dark. Logged, and the page's error box says so, once, with the loading screen removed. The
+/// page never destroys its device (wgpu's WebGPU device does nothing when dropped), so a
+/// `Destroyed` reason is shown only for `?debug-device-lost`; nor is a loss shown while the
+/// page is being left or reloaded.
+fn device_lost(reason: eframe::wgpu::DeviceLostReason, message: &str) {
+    web_sys::console::error_1(
+        &format!("OpenRB-338: the WebGPU device was lost ({reason:?}): {message}").into(),
+    );
+    let destroyed = reason == eframe::wgpu::DeviceLostReason::Destroyed;
+    if DEVICE_LOST.get() || PAGE_HIDDEN.get() || (destroyed && !DEBUG_DESTROYED.get()) {
+        return;
+    }
+    DEVICE_LOST.set(true);
+    if let Some(l) = document().and_then(|d| d.get_element_by_id("orb-loading")) {
+        l.remove();
+    }
+    show_error_box(&crate::web_renderer::device_lost(message));
+}
+
+#[cfg(feature = "app")]
+/// Notes the page being left or reloaded (`pagehide`) and shown again (`pageshow`, from the
+/// back-forward cache), for [`device_lost`].
+fn listen_pagehide() {
+    let Some(w) = window() else {
+        return;
+    };
+    for (event, hidden) in [("pagehide", true), ("pageshow", false)] {
+        let f = Closure::<dyn Fn()>::new(move || PAGE_HIDDEN.set(hidden));
+        let _ = w.add_event_listener_with_callback(event, f.as_ref().unchecked_ref());
+        f.forget();
     }
 }
 
@@ -1146,25 +1190,28 @@ fn renderer_frame(ctx: &egui::Context) {
 }
 
 #[cfg(feature = "app")]
-/// `state`'s `textures`: the limit, the largest so far and the canvas, and the uncaptured
-/// wgpu errors.
+/// `state`'s `textures`: the limit, the largest so far and the canvas, the uncaptured wgpu
+/// errors, and whether the WebGPU device was lost.
 fn textures_state() -> String {
     let [lw, lh] = LARGEST_TEXTURE.get();
     let [cw, ch] = CANVAS_SIZE.get();
     format!(
         "\"textures\":{{\"limit\":{},\"largest\":[{lw},{lh}],\"canvas\":[{cw},{ch}]}},\
-         \"gpuErrors\":{}",
+         \"gpuErrors\":{},\"deviceLost\":{}",
         match TEXTURE_LIMIT.get() {
             0 => "null".to_string(),
             n => n.to_string(),
         },
-        GPU_ERRORS.get()
+        GPU_ERRORS.get(),
+        DEVICE_LOST.get()
     )
 }
 
 /// Starts the page: the panel on `canvas`, the audio with the worklet module at `worklet_url`
 /// (relative to the page, so any sub-path works). The page's query `?debug-panic` panics in the
-/// first frame on purpose (the error box's test, as the native `--debug-panic-window`).
+/// first frame on purpose (the error box's test, as the native `--debug-panic-window`);
+/// `?debug-gpu-error` makes an uncaptured wgpu error and `?debug-device-lost` destroys the WebGPU
+/// device (task-362, task-363).
 #[cfg(feature = "app")]
 pub async fn start(canvas: web_sys::HtmlCanvasElement, worklet_url: &str) -> Result<(), JsValue> {
     use std::sync::Arc;
@@ -1184,6 +1231,9 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, worklet_url: &str) -> Res
     let debug_gpu_error = window()
         .and_then(|w| w.location().search().ok())
         .is_some_and(|q| q.split(['?', '&']).any(|p| p == "debug-gpu-error"));
+    let debug_device_lost = window()
+        .and_then(|w| w.location().search().ok())
+        .is_some_and(|q| q.split(['?', '&']).any(|p| p == "debug-device-lost"));
     let mut settings = crate::settings::Settings::load();
     // ?skin=classic or ?skin=modern: this load's skin, not the saved setting (task-326)
     let search = location_search();
@@ -1277,6 +1327,31 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, worklet_url: &str) -> Res
                     // logs it; wgpu's own GL backend would panic)
                     rs.device
                         .on_uncaptured_error(Arc::new(|e| uncaptured_error(&e.to_string())));
+                    // a lost WebGPU device: the error box (task-363); WebGL2's lost context
+                    // has index.html's `webglcontextlost` handler
+                    if i.backend == eframe::wgpu::Backend::BrowserWebGpu {
+                        listen_pagehide();
+                        rs.device
+                            .set_device_lost_callback(|r, m| device_lost(r, &m));
+                        // `?debug-device-lost`: the device destroyed by a fixed 3 s timer set
+                        // with the callback, whether a frame was drawn or not (its test)
+                        if debug_device_lost {
+                            let device = rs.device.clone();
+                            let destroy = Closure::once_into_js(move || {
+                                web_sys::console::warn_1(
+                                    &"OpenRB-338: ?debug-device-lost: destroying the device".into(),
+                                );
+                                DEBUG_DESTROYED.set(true);
+                                device.destroy();
+                            });
+                            if let Some(w) = window() {
+                                let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(
+                                    destroy.unchecked_ref(),
+                                    3000,
+                                );
+                            }
+                        }
+                    }
                     // `?debug-gpu-error`: a texture over the limit, a validation error on
                     // purpose (the handler's test, as `?debug-panic` the panic hook's)
                     if debug_gpu_error {

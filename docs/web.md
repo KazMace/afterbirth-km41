@@ -695,9 +695,27 @@ itself; the page needs no check of its own.
   by wgpu's GL backend or eframe: the canvas would stay empty. `index.html` listens for
   `webglcontextlost` on the canvas and shows the error box ("The browser lost the page's
   graphics (its GPU process stopped or was reset), so the panel cannot be drawn. Reload the
-  page to start again."), removing the loading screen if it is still up. A lost WebGPU device
-  has no such handler: egui-wgpu owns the device and the page stays dark (not seen yet;
-  task-363).
+  page to start again."), removing the loading screen if it is still up.
+- **A lost WebGPU device** (task-363; the `GPUDevice.lost` promise resolves: a GPU process
+  crash, a driver reset, the browser reclaiming the device) is not recovered either: egui-wgpu
+  0.37 and eframe 0.37 set no lost callback and make no new device, and the canvas keeps its
+  last frame or stays dark. The page sets wgpu's lost callback on the device eframe made
+  (`Device::set_device_lost_callback` on `CreationContext.wgpu_render_state`'s device, only
+  when the backend is `BrowserWebGpu`; WebGL2 keeps index.html's `webglcontextlost` handler);
+  on WebGPU wgpu 30.0.1 implements it as a `then` on `GPUDevice.lost` (`src/backend/webgpu.rs`
+  `set_device_lost_callback`, the reason mapped to `Destroyed` or `Unknown`). The callback
+  (`web::device_lost`) logs `OpenRB-338: the WebGPU device was lost (REASON): MESSAGE`, removes
+  the loading screen and shows the error box once, with the context-lost box's words and the
+  browser's message under them (`web_renderer::device_lost`); an uncaptured wgpu error after
+  it does not replace the box. `window.orbState()` has `deviceLost`.
+  - The page never destroys its device: wgpu's WebGPU device does nothing when dropped
+    (`impl Drop for WebDevice`, a no-op) and eframe's `WebPainterWgpu::destroy` only drops the
+    render state. So a `Destroyed` reason shows the box only under `?debug-device-lost`, and
+    between `pagehide` and `pageshow` (the page being left or reloaded) no loss shows a box.
+  - **`?debug-device-lost`** calls `device.destroy()` 3 s after the device is made, the
+    callback's test (as `?debug-gpu-error` is the error handler's); inert unless given.
+  - Not checked: a real GPU process crash (`brave://gpucrash` would restart the GPU process of
+    the user's whole browser), so the `Unknown` reason and its message are not seen yet.
 
 **The Android Emulator report (2026-12-02).** The user's first Android test (Android Emulator,
 Medium Phone API 37, arm64, Chrome 145) showed a dark empty page after the loading screen, and
@@ -796,6 +814,23 @@ asked for:
   ("Validation Error ... Dimension X value 8193 exceeds the limit of 8192"); `gpuErrors` 1.
 - The native app's screenshots (`--screenshot`, and `--demo --screenshot`, at the default
   size) are byte-identical to main's: the change is in the web page's code only.
+
+Checked for task-363 in Brave via the extension (it reports itself as Chrome 157; macOS,
+2026-12-03), all [C]:
+- `?debug-device-lost` on WebGPU (`BrowserWebGpu Other `): 3 s after the start the console has
+  the destroy warning and `the WebGPU device was lost (Destroyed): Device was destroyed.`, and
+  the error box shows once, over the panel's last frame, with "Device was destroyed." under the
+  text and its Reload button (which reloads the page); `deviceLost` true, `gpuErrors` 0, one
+  box, no loading screen. No uncaptured wgpu error followed in the next seconds: the lost
+  device's calls give none.
+- The same page with a synthetic `pagehide` dispatched before the destroy: the loss is logged
+  but no box shows (`deviceLost` false).
+- A reload of the default page, and leaving it for another URL: no lost line in the console
+  (the extension keeps the console across navigations), so Brave does not resolve `lost`
+  while the page unloads, and no box.
+- The default page draws as before (`BrowserWebGpu`, limit 8192, canvas 2518x1784, no error);
+  `?webgl` (`Gl Other Brave`) with `WEBGL_lose_context.loseContext()` shows the context-lost
+  box as before, without the browser's message, and `deviceLost` stays false.
 
 ## 8. The collection index: `orb web-index` (task-173)
 
