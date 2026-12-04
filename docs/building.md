@@ -770,6 +770,10 @@ Validation before merge: `actionlint .github/workflows/*.yml` and `shellcheck sc
 
 ### Cutting a release (task-113)
 
+With Claude Code, `/release` (`.claude/skills/release/SKILL.md`) runs the steps below up to the
+draft: it asks before deleting old drafts, pushes the tag, waits for the draft and rewrites its
+notes into New Features, Bugfixes and Other Changes. The user tests and publishes the draft.
+
 The tag names the release moment and the user chooses it: `v` + the version of the packages,
 `v<YYYY.MMDD.HHMM>`, the UTC date and time to the minute (`v2026.1028.1930` is 2026-10-28
 19:30 UTC; "The version is the build time"). The packages' own build time is the tag's
