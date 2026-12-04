@@ -202,6 +202,9 @@ fn fader(panel: &mut Panel, ui: &mut Ui, view: &View, placed: Placed) {
     let (id, mut g) = gesture(ui, placed);
     let f = c.fader();
     let down = r.is_pointer_button_down_on();
+    if r.hovered() || down {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+    }
     if down {
         panel.held = Some(c.id.clone());
         if !g.down {
