@@ -213,7 +213,10 @@ dialog's radio, `sub_41E959` 0x41EABE / 0x41EACA), and on the keyboard mode (sec
 `docs/midi.md` has the settings. orb's layer listens to one channel (`StandardMapping::channel`,
 default 0 = channel 1), is on when its source feeds it, and has the mode. The plugin
 (`docs/plugin.md` section 8) feeds it only when its Remote MIDI setting is on (off by default)
-and sets the channel to 16 by default (channels 1..4 are its device channels).
+and sets the channel to 16 by default (channels 1..4 are its device channels). The standalone
+app feeds it from the input Options > MIDI Input... chooses, on the window's channel (default 1;
+Device "None" turns it off, the original's Remote MIDI Control off), with the keyboard mode of
+the Options menu (task-373, `docs/midi.md` section 6).
 
 ## 9. Differences from the manual
 
@@ -277,8 +280,9 @@ pattern-selection table.
   and 36, section 7, are not mapped yet: task-189.)
 - **Always on.** The original's Remote MIDI Control is a preference, off by default [G] (section 8:
   `sub_41C210` stores 0 at 0x41C293, under the unreconciled layout shift); orb's layer has no
-  on/off: it acts whenever a source feeds it. Whether a source feeds it is the plugin's and
-  task-188's choice.
+  on/off: it acts whenever a source feeds it. Whether a source feeds it is the plugin's choice
+  and, in the standalone app, Options > MIDI Input's Device (None: off; Any, the default: on;
+  task-373).
 - **Timing.** The original applies MIDI at the song window's idle time, up to 100 messages a call
   (section 1); orb's layer keeps each message's time and leaves when to apply it to the caller
   (`docs/midi.md`).

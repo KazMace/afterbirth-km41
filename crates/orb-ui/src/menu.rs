@@ -98,6 +98,10 @@ pub enum Cmd {
     KeyHelp,
     /// Options > Audio Output... (the standalone app only, task-191).
     AudioOutput,
+    /// Options > MIDI Input... (the native standalone app only, task-373).
+    MidiInput,
+    /// Help > Standard MIDI Mapping... (the native standalone app only, task-373).
+    MidiHelp,
     /// Help > Plugin Usage (a plugin's editor only, task-221).
     PluginUsage,
     /// Options > Output Routing... (a plugin's editor only, task-300).
@@ -1327,6 +1331,8 @@ impl App {
                     | Cmd::Export
                     | Cmd::KeyHelp
                     | Cmd::AudioOutput
+                    | Cmd::MidiInput
+                    | Cmd::MidiHelp
                     | Cmd::SetKeyMode(_)
             )
         {
@@ -1367,6 +1373,16 @@ impl App {
             Cmd::AudioOutput => self.show_audio(),
             #[cfg(target_arch = "wasm32")]
             Cmd::AudioOutput => {}
+            Cmd::MidiInput => {
+                if !cfg!(target_arch = "wasm32") {
+                    self.show_midi();
+                }
+            }
+            Cmd::MidiHelp => {
+                if !cfg!(target_arch = "wasm32") {
+                    self.show_midi_help();
+                }
+            }
             Cmd::PluginUsage => {
                 if self.is_plugin() {
                     self.show_plugin_usage();
@@ -2456,6 +2472,12 @@ impl App {
             if !cfg!(target_arch = "wasm32") && item(ui, "Audio Output...", None) {
                 *cmd = Some(Cmd::AudioOutput);
             }
+            // MIDI input (task-373): not on the web page, which has no MIDI input (docs/web.md);
+            // a plugin's MIDI is the host's
+            let midi = format!("{}...", crate::midi_window::TITLE);
+            if !cfg!(target_arch = "wasm32") && item(ui, &midi, None) {
+                *cmd = Some(Cmd::MidiInput);
+            }
             ui.separator();
             let ctx = ui.ctx().clone();
             let synth = format!(
@@ -2487,6 +2509,11 @@ impl App {
             for (text, c) in HELP_ITEMS {
                 // no Keyboard Shortcuts in a plugin's editor (task-201)
                 if plugin && *c == Cmd::KeyHelp {
+                    continue;
+                }
+                // the Standard MIDI Mapping: the native standalone app's only (task-373; the
+                // plugin's mapping is off and has no setting, the web page has no MIDI input)
+                if *c == Cmd::MidiHelp && (plugin || cfg!(target_arch = "wasm32")) {
                     continue;
                 }
                 if item(ui, text, None) {
@@ -2524,6 +2551,7 @@ pub const INIT_SONG_TEXT: &str =
 /// The items of the Help menu, in order.
 const HELP_ITEMS: &[(&str, Cmd)] = &[
     ("Keyboard Shortcuts...", Cmd::KeyHelp),
+    ("Standard MIDI Mapping...", Cmd::MidiHelp),
     ("About OpenRB-338...", Cmd::About),
 ];
 

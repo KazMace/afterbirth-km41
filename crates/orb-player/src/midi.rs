@@ -6,7 +6,7 @@
 //!
 //! # Use
 //!
-//! A source (a MIDI port of the standalone app, task-188; the host's events of the VST3
+//! A source (a MIDI port of the standalone app, task-373; the host's events of the VST3
 //! plugin) hands [`StandardMapping::feed`] its bytes with a time each, in the source's own unit
 //! (the plugin: the frame of the event; a port: its timestamp). The layer gives back
 //! [`Timed`] [`Action`]s carrying the same time, in input order; [`Action::command`] is the
@@ -27,8 +27,9 @@
 //! # What it does not do
 //!
 //! Only the Standard Mapping, on one channel ([`StandardMapping::channel`], default channel 1
-//! as the original's preferences). Quick Mapping, ports, the MIDI LED and recording by MIDI in
-//! the app are task-188's; MIDI clock is task-184's. No note sounds a device: the original has no
+//! as the original's preferences). The standalone app's ports and MIDI LED are
+//! [`crate::midi_in`] (task-373); Quick Mapping and recording by MIDI in the app are task-188's;
+//! MIDI clock is task-184's. No note sounds a device: the original has no
 //! live play (`docs/midi.md` section 4; adding it is task-194's decision). The notes
 //! below 64 in "Program Synth from Keyboard" mode (the original's step programming by MIDI) are
 //! not mapped (`docs/standard_midi_mapping.md` section 7; task-189).
@@ -423,6 +424,12 @@ impl StandardMapping {
     /// The bank row `r` shows: the one a bank note chose, or the selected pattern's.
     pub fn bank(&self, r: usize) -> u8 {
         self.bank[r]
+    }
+
+    /// Row `r` shows bank `bank` (0..=3): the panel's bank button was pressed (the standalone
+    /// app keeps the two in step, task-373).
+    pub fn set_bank(&mut self, r: usize, bank: u8) {
+        self.bank[r] = bank.min(3);
     }
 
     /// Takes the song's state from a player snapshot. A section whose pattern changed shows that

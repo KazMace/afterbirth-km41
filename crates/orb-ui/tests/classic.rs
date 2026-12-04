@@ -669,7 +669,8 @@ fn ctl<'a>(cs: &'a [Ctl], id: &str, kind: &str) -> &'a Ctl {
 }
 
 /// The classic skin has every control of the modern skin but the modern-only ones (the 808's
-/// mod window and the modern art's two areas), and the original's 808 selector besides.
+/// mod window and the modern art's two areas), and the original's 808 selector and MIDI LED
+/// besides (the modern skin draws its lit MIDI LED over the art, task-373).
 #[test]
 fn the_classic_skin_has_the_modern_controls() {
     let modern = controls(&*orb_ui::skin::svg::modern());
@@ -682,6 +683,7 @@ fn the_classic_skin_has_the_modern_controls() {
         .collect();
     let mut k: std::collections::BTreeSet<_> = classic.iter().map(key).collect();
     assert!(k.remove(&(SELECTOR_808.to_string(), "knob".to_string())));
+    assert!(k.remove(&("transport.midi_led".to_string(), "led".to_string())));
     assert_eq!(m, k);
 }
 

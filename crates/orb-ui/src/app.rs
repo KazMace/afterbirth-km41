@@ -223,6 +223,16 @@ pub struct App {
     pub(crate) audio_serial: u32,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) audio_ui: crate::audio_window::AudioUi,
+    /// The MIDI input (task-373; the standalone app's, `None` in a plugin, the tests and the
+    /// web page) and the Options > MIDI Input window: open, the number of its opens (its id)
+    /// and the inputs it lists.
+    pub midi: Option<crate::midi_window::MidiInput>,
+    pub(crate) midi_open: bool,
+    pub(crate) midi_serial: u32,
+    pub(crate) midi_ports: Vec<orb_player::midi_in::Port>,
+    /// The same for the Help > Standard MIDI Mapping window (`App::midi_help_ui`, task-373).
+    pub(crate) midi_help_open: bool,
+    pub(crate) midi_help_serial: u32,
     /// The same for the Help > Keyboard Shortcuts window (`App::key_help_ui`).
     pub(crate) key_help_open: bool,
     pub(crate) key_help_serial: u32,
@@ -359,6 +369,12 @@ impl App {
             audio_serial: 0,
             #[cfg(not(target_arch = "wasm32"))]
             audio_ui: Default::default(),
+            midi: None,
+            midi_open: false,
+            midi_serial: 0,
+            midi_ports: Vec::new(),
+            midi_help_open: false,
+            midi_help_serial: 0,
             key_help_open: false,
             key_help_serial: 0,
             plugin_usage_open: false,
@@ -1775,6 +1791,9 @@ impl App {
             self.status = Some(n);
         }
         self.check_audio(ui.ctx());
+        // the MIDI input's messages (task-373), before the panel is drawn (its LED)
+        let t = ui.input(|i| i.time);
+        self.midi_frame(ui.ctx(), t);
         // The theme is always dark (task-127): the colors of the windows assume it. Set on
         // every frame, so a system theme that changes at run time cannot switch it back.
         if ui.ctx().options(|o| o.theme_preference) != egui::ThemePreference::Dark {
@@ -1958,6 +1977,18 @@ impl App {
         }
         // a plugin's LEDs, menus and resize corner (task-201)
         self.plugin_ui(ui, &view, now);
+        // the standalone's MIDI LED in the modern skin, whose table has no row for it: the
+        // plugin's lit part over the dark LED of the art (task-373); the classic tables draw it
+        // from their own row (12041's green frame)
+        if !self.is_plugin()
+            && fading.is_none()
+            && kit_fading.is_none()
+            && self.theme() == crate::settings::Theme::Modern
+            && self.panel.led_lit("transport.midi_led", now)
+        {
+            let (x, y, w, h) = crate::embed::MIDI_LED;
+            paint_part(ui, "led_transport_on", view.rect(x, y, w, h));
+        }
 
         // Send what was done, take what the engine did (the panel follows playback).
         self.note_edits();
@@ -2008,6 +2039,8 @@ impl App {
         self.key_help_ui(&ctx);
         #[cfg(not(target_arch = "wasm32"))]
         self.audio_ui(&ctx);
+        self.midi_ui(&ctx);
+        self.midi_help_ui(&ctx);
         self.plugin_usage_ui(&ctx);
         self.routing_ui(&ctx);
         self.mod_info_ui(&ctx);

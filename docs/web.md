@@ -401,6 +401,13 @@ dispatching `visibilitychange`).
 - The settings in localStorage and the WAV/FLAC export on the main thread (task-170) need
   nothing of this path: the export renders with its own engine (`orb_engine::frame::export`).
 - `follow_frames` is not enough on the web (the message delay varies); use `unapplied()`.
+- **No MIDI input on the web page** (task-373): Options > MIDI Input... and Help > Standard MIDI
+  Mapping... are the native standalone app's only (`docs/midi.md` section 6). Web MIDI is not trivial here: the browser
+  asks the user for the permission (`navigator.requestMIDIAccess`, asynchronous, and Firefox
+  needs a site permission add-on), it is not in Safari, and the port list changes by events
+  rather than by listing; midir's `webmidi` back end would also add `js-sys`/`web-sys`
+  features to the pinned web set. `orb_player::midi_in` builds on wasm32 (the choice type the
+  settings use) without midir, which is a native dependency only.
 
 ## 7. The page (task-172)
 

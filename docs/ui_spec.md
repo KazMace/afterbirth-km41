@@ -290,7 +290,7 @@ Section (16, 0, 592, 50). Layout `sub_4298B9`, ctor `sub_4291E9`, poll `sub_42A0
 |---|---|---|---|---|---|---|---|---|---|---|
 | Shuffle knob | 11 | 13 | 18 | 19 | 0.0433 | 0.0255 | 0.0288 | 0.0373 | knob | msg 35 id 20 (GLOB shuffle 0..127) |
 | Sync LED | 39 | 2 | 11 | 11 | 0.0881 | 0.0039 | 0.0176 | 0.0216 | led | MIDI sync (task-184) |
-| MIDI LED | 74 | 2 | 11 | 11 | 0.1442 | 0.0039 | 0.0176 | 0.0216 | led | MIDI input (task-188) |
+| MIDI LED | 74 | 2 | 11 | 11 | 0.1442 | 0.0039 | 0.0176 | 0.0216 | led | MIDI input (task-373) |
 | Tempo display (3 digits) | 44 | 27 | 27 | 16 | 0.0962 | 0.0529 | 0.0433 | 0.0314 | display | tempo / 1000 |
 | Tempo up | 73 | 26 | 11 | 9 | 0.1426 | 0.0510 | 0.0176 | 0.0176 | repeat | msg 35 id 4, +1000 |
 | Tempo down | 73 | 35 | 11 | 9 | 0.1426 | 0.0686 | 0.0176 | 0.0176 | repeat | msg 35 id 4, -1000 |
@@ -358,7 +358,11 @@ Behavior (all [C], `sub_42A058` and its callees, ticks: 768 per bar):
   x 458..591, y 1..48 in transport coordinates, i.e. panel x 474..607 (the table row: x 458,
   w 134, h 48).
 - The Sync and MIDI LEDs (three frames: off, green, red) belong to MIDI, in scope since m-7
-  (`docs/midi.md`); until task-184 (sync) and task-188 (the MIDI LED) light them, draw them dark.
+  (`docs/midi.md`). **The MIDI LED** is green (frame 1) while less than 300 ms have passed since
+  the last message the input port delivered, of any kind and channel, else off (frame 0); never
+  red (`sub_42A058` 0x42A6AE..0x42A6D9 with `sub_4091FE`, the stamp `sub_4091E5` in the input
+  callback; `docs/midi.md` section 6.1) [C]. OpenRB-338 lights it so in the standalone app
+  (task-373). The Sync LED stays dark until task-184.
 
 ![transport in song mode](ui_spec/transport_song_mode.png)
 
@@ -1364,14 +1368,40 @@ the window, `App::menu`; the headless panel tests run without it) and the comman
 | Options | Radio Mode (check item, tooltip "Keep playing random songs.") | the web page only (task-338, docs/web.md 9.5): on, it opens a random song as File > Open Random from Collection does (a song in song mode with the loop on, a loop of 1 to 16 minutes, a mod that resolves) and plays it, and at each loop end opens and plays the next; a modified song is kept, with a status message; every song opened while it is on plays; the menu bar then shows, at its right end, a selected "Radio Mode" label ("Radio" in a narrow bar; a click turns it off) and a "Next song" skip button (an icon painted by the app; a modified song asks the save prompt first); kept in the address as `radio=true` (a link with it turns radio mode on), not in the settings |
 | Options | Play Mod Startup Sound | `Settings::startup_sound`, saved to the settings file at once (a save error goes to the error message box); the original has it in Edit > Preferences (task-086, task-089); the logo click plays the sound whatever it is |
 | Options | Audio Output... | the window of Audio Output (below, task-191); the standalone app only: a plugin's audio is the host's, so its Options menu has no such item |
+| Options | MIDI Input... | the window of MIDI Input (below, task-373), after Audio Output...; the native standalone app only: a plugin's MIDI is the host's, and the web page has no MIDI input (`docs/web.md` section 6) |
 | Options | Output Routing... | a plugin's editor only, after a separator (task-300; `crates/orb-ui/src/routing_window.rs`, `Embed::routing`): a centered, closable window (Escape closes it) with three columns of checkboxes, "To Mix-L/R" (303-1, 303-2, 808, 909, each with an indented "Delay" box under it, task-364: tooltip "Echoes routed to Mix-L/R" when checked, "Echoes routed to 303-1" (the device's name) when unchecked; checking a device checks its Delay, unchecking a Delay unchecks its device; the header reads "Each checkbox is one of the plugin's outputs." / "Unchecked, an output leaves the Mix or the instrument's channel." / "Delay checkbox changes where delay's echoes are routed: the Mix or the instrument's channel.", wrapped to the columns' width), "To 808" (BD .. CY) and "To 909" (BD .. RC), each labeled with its output's name and with the tooltip "#N", the output's VST3 bus index (Mix 0, 303-1 #1, 808 BD #5, 909 RC #26); built from the drum machines' output tables (orb-engine `tr808::OUTPUTS`, `tr909::OUTPUTS`). A click sets the plugin's routing at once (`docs/plugin.md` section 13.1). It scrolls when the window is shorter than it; it fits the plugin's smallest window (536 x 485) |
 | Options | Program Synth (Ctrl+F, Cmd+F on macOS), Select Patterns (Ctrl+G, Cmd+G) | `App::key_mode` (section 10, task-070) |
 | Help | Keyboard Shortcuts... | a centered, closable, scrollable window (Escape closes it) that lists every key orb-ui handles by group (menu shortcuts with Cmd on macOS, the global keys, mode-dependent transport keys, Program Synth with a 303 or a drum machine focused, Select Patterns, windows and the browser); it names the current keyboard mode and marks its groups (task-105; below) |
+| Help | Standard MIDI Mapping... | after Keyboard Shortcuts...; the native standalone app only (task-373; below): a centered, closable, resizable, scrollable window (Escape closes it) like Plugin Usage's, titled "Standard MIDI Mapping", headed "Listening on channel N" (Options > MIDI Input's channel), then the pattern notes of Select Patterns mode (a table: section, on/off note, bank notes, pattern notes), what Program Synth mode's notes do, the switch notes (a table: note, function) and the control changes (a table per section: CC, control, value). Not in the plugin's editor, whose Standard Mapping is off and has no setting (`docs/plugin.md` section 8; its section notes are Plugin Usage's), nor on the web page, which has no MIDI input |
 | Help | About OpenRB-338... | a centered, closable window (Escape closes it) with the app icon (the `app_icon` part), the wordmark (the `logo` part, at 2x), `Version YYYY.MMDD.HHMM (<[dev-]hash[-dirty]>)` with an icon-only copy button (task-279) and the links https://pingw33n.github.io/OpenRB-338/, `Song collection:` https://github.com/pingw33n/rb-songs and `Mod collection:` https://github.com/pingw33n/rb-mods (task-102, task-138, laid out in task-115; since task-179 the wordmark sits on a gray plate, section 19; below) |
 
 The Help menu is last in the bar. Its items are the list `HELP_ITEMS` in `menu.rs`, so a new item
 is one more entry.
 
+- **Help > Standard MIDI Mapping (task-373).** `crates/orb-ui/src/midi_help.rs`. The page is
+  generated from the mapping layer (`orb_player::midi`): every CC and every note is put through
+  `control_change` and `StandardMapping`, and the result is named after the panel's controls
+  (`link::controls`), so it shows what the app does and cannot drift; it is drawn with Plugin
+  Usage's blocks (`plugin_usage::draw`). `crates/orb-ui/tests/midi_help.rs` holds it to
+  `docs/standard_midi_mapping.md`: the set of mapped CCs, the 303 table's names, section 3's
+  names, the pattern notes `12 + 13r`, and section 4's functions note by note. The user asked
+  for it in task-373's review (2026-12-04).
+- **Options > MIDI Input (task-373).** `crates/orb-ui/src/midi_window.rs`, over
+  `orb_player::midi_in`; the behavior is `docs/midi.md` section 6.2. A centered, closable window
+  (Escape closes it), titled "MIDI Input", with two drop-down lists, a line of text and a
+  read-only "In use" block:
+  - **Device:** "Any" (the default: every MIDI input, also one connected later), "None" (MIDI
+    input off), then each input the system lists, by name. A saved input that is not listed
+    shows as "NAME (not available)" (for the moment until the next listing switches to Any).
+    The list is read when the window opens and when the list opens.
+  - **Channel:** 1..16, default 1: the channel of the Standard Mapping.
+  - The text: "Remote control by the Standard MIDI Mapping; its notes follow Options > Program
+    Synth / Select Patterns."
+  - **In use:** the open inputs' names, comma-separated, or "no input open" (None, or no input
+    listed), or "no MIDI input" (MIDI could not start).
+  - A choice applies at once (the inputs open and close) and is saved at once; a save error goes
+    to the error box (as every Options change). The warnings of the input (a named input gone, an
+    input that cannot be opened) are status-line notifications, never a box.
 - **Options > Audio Output (task-191).** `crates/orb-ui/src/audio_window.rs`, over
   `orb_player::control::Controller`. A centered, closable window (Escape closes it) with four
   drop-down lists, then a read-only "In use" block:
@@ -2349,7 +2379,8 @@ selector at `(127 * i + 5) / 11`, the meters by the original's log scale
 127) and the gain-reduction
 LEDs (a bar from the left, `model::gr_lit`; nine 7 x 10 parts of the strip's two rows). The
 pressed looks are the strips' second frames while held (the original's trigger buttons). The
-Sync and MIDI LEDs are a plugin's and stay dark here.
+Sync LED is dark here; the MIDI LED is the table's `led` row `transport.midi_led`, 12041's frame
+1 (green) while lit (task-373, section 3).
 - **The kit**: the app keeps the classic skin of the kit that plays and makes it again when the
   kit changes (`App::apply_theme`); Modern drops it.
 - **Removed with it** (task-267): the Theme Viewer window, Mods > Theme Viewer..., the mod
@@ -2842,6 +2873,8 @@ the keyboard are the standalone app's. What differs:
   playing.
 - **Options > Audio Output...** is absent: the page plays through the browser's output, at
   44100 Hz in an AudioWorklet. The browser starts the sound at the first click or key press.
+- **Options > MIDI Input...** and **Help > Standard MIDI Mapping...** are absent: the page has
+  no MIDI input (task-373; `docs/web.md` section 6).
 - **Closing.** There is no Quit and no unsaved-changes prompt of the app's own: while the song
   has unsaved changes the browser asks before the page is closed or reloaded (its own question).
 - **Shortcuts.** The page takes Ctrl/Cmd+O, S, I, Z, D, E, F, G and L from the browser while it

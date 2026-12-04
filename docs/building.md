@@ -483,6 +483,8 @@ work as ever.
 | | `--browse open\|save\|export\|mod` | starts with the file browser open for that mode |
 | | `--about` | starts with the About window open (task-115) |
 | | `--audio` | starts with Options > Audio Output's window open (task-191) |
+| | `--midi` | starts with Options > MIDI Input's window open (task-373) |
+| | `--midi-map` | starts with Help > Standard MIDI Mapping's window open (task-373) |
 | | `--info` | starts with File > Info's Song Information window open (task-117) |
 | | `--screenshot OUT.png` | saves the window to a PNG after a few frames and quits |
 | | `--debug-panic` / `--debug-panic-window` / `--debug-panic-thread` | panic on purpose: at the start (no display needed), once the window is up, on another thread half a second later (the crash hook, task-157) |

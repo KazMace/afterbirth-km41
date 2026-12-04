@@ -33,6 +33,8 @@ pub mod layout;
 pub mod link;
 pub mod logo_anim;
 pub mod menu;
+pub mod midi_help;
+pub mod midi_window;
 pub mod mod_info;
 pub mod model;
 pub mod palette;

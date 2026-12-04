@@ -13,8 +13,9 @@
 //! `pattern_editor_808_pos` (the same of the 808 pattern editor, task-280),
 //! `pattern_editor_909_pos` (the same of the 909 pattern editor, task-281),
 //! the keys of the audio output (`audio_driver`, `audio_device`, `audio_device_name`,
-//! `audio_sample_rate`, `audio_buffer_size`: [`AudioChoice`], Options > Audio Output, task-191)
-//! and the table
+//! `audio_sample_rate`, `audio_buffer_size`: [`AudioChoice`], Options > Audio Output, task-191),
+//! the keys of the MIDI input (`midi_input`, `midi_input_device`, `midi_channel`:
+//! [`MidiChoice`], Options > MIDI Input, task-373) and the table
 //! `preferred_mods` (an INFO name to the file name preferred among mods that share it,
 //! task-151), so it can be edited by hand. Where it lives (task-289):
 //! 1. `$ORB_UI_CONFIG` if set;
@@ -137,6 +138,27 @@ impl AudioChoice {
     }
 }
 
+/// The MIDI input the user chose in Options > MIDI Input (task-373): the standalone app's only.
+/// The default is Any on channel 1. Stored as the keys `midi_input` (`"any"`, `"none"` or
+/// `"device"`), `midi_input_device` (the input's name, with `"device"` only) and
+/// `midi_channel` (1..16). A value of the wrong type or out of range is skipped (its default),
+/// and `"device"` without a name is Any.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MidiChoice {
+    pub device: orb_player::midi_in::Device,
+    /// The Standard Mapping's channel, 1..=16 (the original's preferences: channel 1).
+    pub channel: u8,
+}
+
+impl Default for MidiChoice {
+    fn default() -> Self {
+        MidiChoice {
+            device: orb_player::midi_in::Device::Any,
+            channel: 1,
+        }
+    }
+}
+
 /// The buffer sizes and rates a file may hold: anything else is skipped.
 const AUDIO_BUFFERS: std::ops::RangeInclusive<i64> = 16..=65536;
 const AUDIO_RATES: std::ops::RangeInclusive<i64> = 8000..=768_000;
@@ -241,6 +263,8 @@ pub struct Settings {
     pub pattern_editor_909_pos: Option<[i32; 2]>,
     /// The audio output (Options > Audio Output, task-191).
     pub audio: AudioChoice,
+    /// The MIDI input (Options > MIDI Input, task-373).
+    pub midi: MidiChoice,
     /// Where this was read from and is written to (`None`: never persisted, as in tests).
     pub file: Option<PathBuf>,
     /// Whether `file` is the portable `OpenRB-338.toml` next to the program (task-289): a
@@ -289,6 +313,7 @@ pub struct Values {
     pattern_editor_808_pos: Option<[i32; 2]>,
     pattern_editor_909_pos: Option<[i32; 2]>,
     audio: AudioChoice,
+    midi: MidiChoice,
 }
 
 /// Equal when the public fields are (the save bookkeeping is not compared).
@@ -316,6 +341,7 @@ impl Default for Settings {
             pattern_editor_808_pos: None,
             pattern_editor_909_pos: None,
             audio: AudioChoice::default(),
+            midi: MidiChoice::default(),
             file: None,
             portable: false,
             warned: false,
@@ -416,6 +442,10 @@ struct Stored<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     audio_sample_rate: Option<u32>,
     audio_buffer_size: u32,
+    midi_input: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    midi_input_device: Option<&'a str>,
+    midi_channel: u8,
     // a table, so last
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     preferred_mods: BTreeMap<&'a str, &'a str>,
@@ -589,6 +619,16 @@ impl Settings {
             rate: number("audio_sample_rate", &AUDIO_RATES),
             buffer: number("audio_buffer_size", &AUDIO_BUFFERS).unwrap_or(DEFAULT_BUFFER),
         };
+        {
+            use orb_player::midi_in::Device;
+            let device = match table.get("midi_input").and_then(|v| v.as_str()) {
+                Some("none") => Device::Off,
+                Some("device") => text("midi_input_device").map_or(Device::Any, Device::Named),
+                _ => Device::Any,
+            };
+            let channel = number("midi_channel", &(1..=16)).map_or(1, |c| c as u8);
+            s.midi = MidiChoice { device, channel };
+        }
         if let Some(t) = table
             .get("theme")
             .and_then(|v| v.as_str())
@@ -628,6 +668,7 @@ impl Settings {
             pattern_editor_808_pos: self.pattern_editor_808_pos,
             pattern_editor_909_pos: self.pattern_editor_909_pos,
             audio: self.audio.clone(),
+            midi: self.midi.clone(),
         }
     }
 
@@ -680,6 +721,9 @@ impl Settings {
         }
         if set("audio") || v.audio != b.audio {
             m.audio = v.audio;
+        }
+        if set("midi") || v.midi != b.midi {
+            m.midi = v.midi;
         }
         if self.noted.is_empty() && v.recent != b.recent {
             // The list was assigned as a whole.
@@ -761,6 +805,13 @@ impl Settings {
     pub fn set_theme_for_session(&mut self, theme: Theme) {
         self.theme = theme;
         self.base.theme = theme;
+    }
+
+    /// Sets the MIDI input choice (`midi_*`, task-373); the next save writes it whatever the
+    /// file holds.
+    pub fn set_midi(&mut self, midi: MidiChoice) {
+        self.midi = midi;
+        self.dirty.insert("midi".into());
     }
 
     /// Sets the audio output choice (`audio_*`, task-191); the next save writes it whatever the
@@ -864,6 +915,16 @@ impl Settings {
             audio_device_name: m.audio.device_name.as_deref(),
             audio_sample_rate: m.audio.rate,
             audio_buffer_size: m.audio.buffer,
+            midi_input: match &m.midi.device {
+                orb_player::midi_in::Device::Any => "any",
+                orb_player::midi_in::Device::Off => "none",
+                orb_player::midi_in::Device::Named(_) => "device",
+            },
+            midi_input_device: match &m.midi.device {
+                orb_player::midi_in::Device::Named(n) => Some(n.as_str()),
+                _ => None,
+            },
+            midi_channel: m.midi.channel,
             preferred_mods: m
                 .preferred_mods
                 .iter()
@@ -890,6 +951,7 @@ impl Settings {
         self.pattern_editor_808_pos = m.pattern_editor_808_pos;
         self.pattern_editor_909_pos = m.pattern_editor_909_pos;
         self.audio = m.audio.clone();
+        self.midi = m.midi.clone();
         *self.base = m;
         self.noted.clear();
         self.dirty.clear();

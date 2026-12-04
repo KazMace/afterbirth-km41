@@ -295,6 +295,9 @@ pub struct Panel {
     pub events: Vec<Event>,
     /// The knob or fader being dragged (set by the window): the engine's value does not move it.
     pub held: Option<String>,
+    /// The MIDI LED is lit while the time is before this (the panel's time in seconds; task-373:
+    /// 300 ms after a message, docs/midi.md section 6). Set by the app's MIDI input.
+    pub midi_until: f64,
     knobs: HashMap<String, i32>,
     faders: HashMap<String, i32>,
     toggles: HashMap<String, bool>,
@@ -412,6 +415,7 @@ impl Panel {
             vintage: false,
             events: Vec::new(),
             held: None,
+            midi_until: f64::NEG_INFINITY,
             knobs: HashMap::new(),
             faders: HashMap::new(),
             toggles: HashMap::new(),
@@ -1174,11 +1178,16 @@ impl Panel {
             .iter()
             .filter(|s| s.pitch_mode && now < s.flash_until)
             .map(|s| s.flash_until)
+            .chain((now < self.midi_until).then_some(self.midi_until))
             .min_by(f64::total_cmp)
     }
 
-    /// Whether the 303 LED `id` (`tb303_1.key0_led`, `tb303_2.pitch_led`, ...) is lit at `now`.
+    /// Whether the 303 LED `id` (`tb303_1.key0_led`, `tb303_2.pitch_led`, ...) or the MIDI LED
+    /// (`transport.midi_led`) is lit at `now`.
     pub fn led_lit(&self, id: &str, now: f64) -> bool {
+        if id == "transport.midi_led" {
+            return now < self.midi_until;
+        }
         let (section, name) = id.split_once('.').unwrap_or((id, ""));
         let Some(k) = index_of(section, "tb303_") else {
             return false;

@@ -126,7 +126,7 @@ fn the_1x_places_are_the_1_5_exes() {
     assert_eq!(at("pcf.bg/bg"), (526.0, 133.0, 82.0, 104.0));
     assert_eq!(at("delay.bg/bg"), (526.0, 237.0, 82.0, 93.0));
     assert_eq!(at("dist.bg/bg"), (526.0, 330.0, 82.0, 65.0));
-    assert_eq!(at("transport.midi_led/bg"), (19.0, 10.0, 11.0, 11.0));
+    assert_eq!(at("transport.midi_led/led"), (19.0, 10.0, 11.0, 11.0));
     assert_eq!(at("transport.sync_led/bg"), (19.0, 31.0, 11.0, 11.0));
     assert_eq!(at("pcf.freq/fader"), (530.0, 184.0, 16.0, 43.0));
     assert_eq!(at("pcf.dec/fader"), (587.0, 184.0, 16.0, 43.0));

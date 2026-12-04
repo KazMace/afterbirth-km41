@@ -24,7 +24,7 @@ pattern1.row	pattern1	row	-	16	50	510	115	row=0
 pattern2.row	pattern2	row	-	16	165	510	115	row=1
 pattern3.row	pattern3	row	-	16	280	510	115	row=2
 transport.sync_led	transport	bg	12041	19	31	11	11	n=3 fixed=1
-transport.midi_led	transport	bg	12041	19	10	11	11	n=3 fixed=1
+transport.midi_led	transport	led	12041	19	10	11	11	n=3 fixed=1
 transport.tempo	transport	display	12015	60	27	27	16	n=11 digits=3 fixed=1
 transport.tempo_up	transport	repeat	12019	89	26	11	9	n=2
 transport.tempo_down	transport	repeat	12020	89	35	11	9	n=2
