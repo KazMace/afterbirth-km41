@@ -407,7 +407,7 @@ Behavior [C]:
 - Both are sent as the pattern-header message `{pattern, field, v}`, field 0 shuffle, 1 length
   (msg 41 sub 42 / 59 / 76, senders `sub_43ECCA`, `sub_441CC9`, `sub_445C88`;
   `docs/song_load.md` section 4.10, which lists every device message of the panel).
-- **orb** (orb's own commands; what the original's Edit menu items do was not read): Edit >
+- **orb** (orb's own commands; the original's Edit menu and how it differs: section 28): Edit >
   Cut, Copy, Paste, Duplicate and Clear Pattern act on the focused pattern editor's pattern,
   else on the selected pattern of the focused row (section 18, task-290), and Edit > Undo takes
   back the last of them.
@@ -950,8 +950,8 @@ The Mac menu variant has "Export Loop as AIFF File..." (106) and "... as Wave Fi
 the PC build uses 108. Closing a modified song asks "Save changes before close?" with Save,
 Cancel and Don't Save (observed). The other menu items (Options, MIDI, Windows, Help) are out of
 scope. Of Edit's pattern functions, orb has its own Cut, Copy, Paste and Duplicate Pattern and a
-one-level Undo (section 18); what the original's items do was not read, except the two
-Initialize commands (task-306, below).
+one-level Undo (section 18); every item of the original's Edit menu, in both modes, and how orb
+differs is section 28 (task-381); the two Initialize commands are below (task-306).
 
 **The Edit menu in song mode [C] (task-306).** The song window's menu update `sub_42BC83`
 (vtable 0x4BBFD4) tests its copy of global byte 0 (song mode, `+0x1060`, 0x42BF24). In song mode
@@ -1467,8 +1467,8 @@ is one more entry.
     marked. The pattern of a focused editor is its row's selected pattern even
     when the selection changed since the editor's last frame (its selection rule runs first). The
   names and shortcuts of Cut, Copy and Paste Pattern are those the original's Edit menu shows
-  (the screenshot in `docs/test_machine.md` section 3); what the original's items do was not
-  read.
+  (the screenshot in `docs/test_machine.md` section 3); what the original's items do, and how
+  orb's differ, is section 28 (task-381).
   - A pattern is **empty** when none of its 16 steps is set, whatever its length and shuffle
     flag: every 808 and 909 step byte 0, every 303 step the Clear state (note 0, no flags, rest
     on), which a new song holds. A 303 pattern of sixteen low C notes with rest off plays and is
@@ -3037,3 +3037,225 @@ unscaled; a 2.0 mod of the same files unchanged; nothing under 2.0's SHAPE knob;
 and which rows have them);
 `classic.rs`'s gated `every_thirdparty_mod_composes` composes the 59 + 1 1.x mods of the user's
 collection at 624 x 395 (395 mods, 2026-12-04).
+
+## 28. The original's Edit menu, surveyed against orb (task-381)
+
+Every item of the original's Edit menu in pattern mode and in song mode, read in `Rebirth.exe`
+and `ReBirth.dll` (headless copies of the IDA databases, read only; the menu text from the exe's
+resource), then compared with orb's Edit menu (section 18). What to do about each difference is
+the user's decision, task-382. Section 12 has the menu's other items; the song-mode Initialize
+commands are section 12's "The Edit menu in song mode" (task-306), not repeated here.
+
+### 28.1 The items [C]
+
+The menu resource `SMNU` 128, its Edit menu at file offset 0x181092 of the exe. Each item is
+written `text#key=id?help`, as `Cut#X=301?101000`: `#X` is the shortcut Ctrl+X, the number after
+`=` the command id, the one after `?` the help string id (not used here):
+
+| Id | Resource text | Pattern mode | Song mode | Shortcut |
+|---|---|---|---|---|
+| 301 | Cut | Cut Pattern | Cut Loop | Ctrl+X |
+| 302 | Copy | Copy Pattern | Copy Loop | Ctrl+C |
+| 303 | Paste | Paste Pattern | Paste at Song Position | Ctrl+V |
+| 304 | Paste Replace | Paste Replace | Paste Replace at Song Position | |
+| 305 | Clear | Clear Pattern | Clear | |
+| 306 | Initialize Loop from Pattern Mode | (same) | (same) | |
+| 307 | Initialize Song from Pattern Mode | (same) | (same) | |
+| 308 | Copy Touched Controls to Loop | (same) | (same) | Ctrl+L |
+| 309 | Copy Touched Controls to Song | (same) | (same) | Ctrl+T |
+| 310 | Shift Pattern Left | (same) | (same) | Ctrl+J |
+| 311 | Shift Pattern Right | (same) | (same) | Ctrl+K |
+| 312 | Shift Drum Left | (same) | (same) | |
+| 313 | Shift Drum Right | (same) | (same) | |
+| 314 | Transpose... | (same) | (same) | |
+| 315 | Randomize Pattern | (same) | (same) | |
+| 316 | Randomize Accents etc. | (same) | (same) | Ctrl+R |
+| 317 | Randomize Drum | (same) | (same) | |
+| 318 | Randomize Pitches | (same) | (same) | |
+| 319 | Alter Pattern | (same) | (same) | Ctrl+Y |
+| 320 | Alter Drum | (same) | (same) | |
+| 321 | Alter Pitches | (same) | (same) | |
+| 322 | Alter Accents etc. | (same) | (same) | Ctrl+U |
+| 323 | Vintage ReBirth Synth Sound | (same) | (same) | |
+| 324 | Preferences... | (same) | (same) | |
+
+Separators follow 305, 309, 314, 322 and 323. The names of 301..305 come from the exe's string
+group 400128: 50..53 (Cut, Copy, Paste, Clear Pattern), 54..57 (the four song-mode names), 66
+("Clear"), and 62..66 (plain Cut, Copy, Paste, Paste Replace, Clear). The screenshots are
+`docs/test_machine/menu_edit.png` (pattern mode, a 303 focused) and `menu_edit_song.png`.
+
+### 28.2 When an item is enabled [C]
+
+The song window's menu update `sub_42BC83` (vtable 0x4BBFD4) enables:
+- **always**: 323 Vintage, with its check mark (0x42BF1A).
+- **song mode** (window byte `+0x1060`, 0x42BF24): 301 and 302 (0x42BF43, 0x42BF59); 303 and 304
+  when the clipboard holds the song-mode marker (`sub_42B216`, below; 0x42BF76, 0x42BF93); 305 is
+  only renamed and stays disabled (`sub_470BE3`, 0x42BFA5); 306 and 307 (0x42BFB4, 0x42BFC3); 308
+  and 309 with record on (`+0x1062`, 0x42BFDA, 0x42BFF1). 310..322 stay disabled.
+- **pattern mode**, by the focused row (`+0x8C`, 1..4, the switch at 0x42C01F): 301, 302 and 305
+  always; 303 when the clipboard holds a pattern of the focused row's device; 304 never (no call
+  enables it). With a 303 focused (rows 1, 2): 310, 311, 314, 315, 316, 318, 319, 321, 322
+  (0x42C08F..0x42C107). With the 808 or the 909 focused (rows 3, 4): 310, 311, 312, 313, 315,
+  317, 319, 320 (0x42C17A..0x42C1E3). 306..309 stay disabled.
+
+With no song window the application's update `sub_40B977` names 301..305 Cut, Copy, Paste, Paste
+Replace and Clear, disabled (0x40BCF8..0x40BD50), and enables 324 Preferences (0x40BCE2).
+
+**The clipboard** is ReBirth's own, in memory, not the system's (the exe imports no clipboard
+function): one object at the application's `+0x390` (`sub_46BC64`; set by `sub_46BC78`, emptied
+by `sub_46BC99`) that starts with a four-character type: `TBPT` (a 303 pattern, the same type for
+both 303s, so a 303 pattern pastes into either 303), `80PT`, `90PT`, or `SONG` (the song-mode
+marker). `sub_42B216` compares that type with the focused row's (`sub_46BB1B`, a `strcmp`). A
+pattern on it is 5 bytes of header then the pattern's bytes: the shuffle flag, the length and the
+16 steps (`sub_421296` for a 303, `sub_421F9B` for the 808, `sub_4228CA` for the 909; read back
+by `sub_421372`, `sub_421FFF`, `sub_422957`). Copying a loop replaces the pattern on it.
+
+### 28.3 What each item does [C unless marked]
+
+The command handler is `sub_42C204` (the vtable slot before the update). Every edit of a pattern
+acts on the **focused row's current pattern** (the 303's `+1277` through `sub_43E9E1`, the 808's
+`sub_441C37`, the 909's `sub_445BF6`) and ends with the row's whole-pattern message (303 msg 44
+`sub_43F617`, 808 msg 61 `sub_443257`, 909 msg 78 `sub_4471C5`; `docs/song_load.md` section
+4.10) and `sub_42590B` (the song is marked modified), unless noted. Nothing has an undo.
+
+**Pattern mode, 301..305** (the switch at 0x42C6BE):
+- **Cut Pattern** (`sub_42BA21`): Copy Pattern, then Clear Pattern.
+- **Copy Pattern** (`sub_42B48D`): empties the clipboard and puts the pattern on it with the
+  row's type. The song is not marked modified.
+- **Paste Pattern** (`sub_42B319`): when the clipboard's type is the focused row's, the whole
+  pattern is written (the shuffle flag and the length too) and sent; the song is marked modified
+  in any case (0x42B479).
+- **Clear Pattern** (`sub_42B928`, only outside song mode, 0x42B936): every step cleared, the
+  header kept: a 303 step becomes note 0, no slide, accent, up or down, rest on (`sub_43CB97` →
+  `sub_43CB1A`; the 303 panel's Clear button `sub_43F5F5` calls the same), an 808 or 909 step all
+  zeros (`sub_44092A`, `sub_444310`).
+
+**Song mode, 301..309** (the switch at 0x42C3C6; 305 has no case):
+- **Copy Loop** (`sub_42B714`): with record on, turns record off (`sub_429D39(2, 0)`); sends
+  song msg 24 and reads the reply, throwing `XOutOfSequencerEvents` on a `K` (0x42B7C2); then
+  the clipboard gets the 5-byte `SONG` marker. Not marked modified.
+- **Cut Loop**: Copy Loop, then song msg 25 (0x42C3ED), marked modified.
+- **Paste at Song Position**: record off as above, song msg 26 (0x42C469), the `K` check,
+  marked modified.
+- **Paste Replace at Song Position**: song msg 27 (0x42C500), the `K` check, marked modified;
+  record is not turned off.
+- **ReBirth.dll does nothing for msgs 24..27.** The song handler's table sends all four to
+  0x10012371 (table entries 0x10151DCC..0x10151DD8), which only copies the message into a reply
+  `[78, slot, message]` and sends it back (`sub_1001D690`, 0x100123BD). No track is read or
+  changed, so in 2.01 these four commands copy, cut and paste nothing: what is left of them is
+  record off, the modified mark and the clipboard's pattern replaced by the marker
+  ([OB-30](original_bugs.md); [G]: not observed on the test machine).
+- **Initialize Loop / Song from Pattern Mode** (306, 307): section 12 and `docs/song_load.md`
+  section 14.
+- **Copy Touched Controls to Loop** (308): with record on, song msg 31 (0x42C61F); **to Song**
+  (309): msg 30 (0x42C65B); each marked modified. In the DLL, msg 30 (`sub_1001FEB0`) runs
+  `sub_1001FFE0(track, 0, 0x7FFFFFFF)` on every track, msg 31 (`sub_100201E0`) first inserts each
+  track's state at the loop end (`sub_10020350`) and then `sub_1001FFE0(track, loopStart,
+  loopEnd)`; both then merge every track at the position and reset its applied pointer.
+  `sub_1001FFE0` removes, in the range, the events of the controllers whose byte in the track's
+  table at `+4 + ctrl` is set, and inserts each such controller's value at the position (the
+  recording state built by `sub_100151F0`) at the range start (`sub_10014750`). So each control
+  touched while recording keeps its current value over the loop (the song) [C for the calls;
+  G: that the `+4` table holds the controls touched in this recording, where it is set and
+  cleared was not read].
+
+**Pattern mode, 310..322**, by the focused row (the switches at 0x42C7B5, 0x42C987, 0x42CB7A).
+A 303 step is 6 bytes (note 0..12, slide, accent, up, down, rest); a drum step is 12 lanes, one
+byte each (`rbs::TR808_COLUMNS`, `TR909_COLUMNS`; lane 0 the accent). "All 16 steps" means the
+length is not looked at.
+- **Shift Pattern Left / Right**: every step moves one step earlier / later, rotating over all
+  16 steps (303: `sub_43D14F` with 0 / 1 on a copy, whole 6-byte steps; 808: `sub_440985` /
+  `sub_4409BE`, 909: `sub_4444B5` / `sub_4444EE`, each lane in turn, `sub_4408AC` / `sub_44082F`
+  and the 909's `sub_444437` / `sub_4443BA`).
+- **Shift Drum Left / Right** (808, 909): the same rotation of the **selected instrument's lane**
+  only (the panel's instrument selector: the 808's `+52`, `sub_441B56` / `sub_441B78`; the 909's
+  `+54`, `sub_445B40` / `sub_445B62`).
+- **Transpose...** (303): the modal dialog `CTransposeDialog` (`sub_448718` → `sub_448400`,
+  layout resource 303): the title "Transpose", a text field "Semitones" holding "0" (at most 3
+  characters [G: the 3 passed to `sub_47D079`; the read buffer is 4 bytes]), OK, Cancel and
+  Help. OK (`sub_44866D`) reads the field with `atoi` and stores the result's **low byte**
+  (`mov [ecx], al`, 0x4486B1); a signed byte outside -12..12 shows the alert
+  500128005 "Please enter a transpose amount between -12 and 12." and keeps the dialog open.
+  Cancel stores 0. `sub_448718` then returns true whatever the answer (it tests the pointer, not
+  the value, 0x448794), so the handler always transposes (`sub_43D224`) and sends: Cancel writes
+  the unchanged pattern and marks the song modified, and "256" transposes by 0, "268" by 12
+  ([OB-31](original_bugs.md)). The transpose, on every step, rests too: note + amount; above 12
+  it takes 12 off and clears Down, or else sets Up; below 0 it adds 12 and clears Up, or else
+  sets Down. A note already up an octave that goes past 12 wraps down an octave (the Up flag is
+  already set), and likewise at the bottom.
+- **Randomize Pitches** (303, `sub_43CBFB`): every step's note uniform in 0..12.
+- **Randomize Accents etc.** (303, `sub_43CCB4`): every step's slide, accent and rest each 0 or 1
+  at 1/2; a roll 0..6 sets Up on 1 and Down on 2 (each at 1/7, never both).
+- **Randomize Pattern**: 303: Pitches then Accents (`sub_43CBE0`). 808 (`sub_440ACE` →
+  `sub_4409F7` per lane) and 909 (`sub_444654` → `sub_444527`): per lane a density `d =
+  r(14) + 1` (1..15), then each step is on when `r(d) == 0`. The 808 writes 1; the 909 writes
+  `r(1) + 1` (a soft or a loud hit, never a flam), and its lanes 3, 4, 5, 10 and 11 (the toms,
+  crash and ride) take `d * 4`. Lane 0 (the accent) is randomized as the others, and the 909's
+  hi-hat exclusion of its step buttons (`sub_447153`) is not applied.
+- **Randomize Drum** (808, 909): the same for the selected lane only (`sub_441BEA`,
+  `sub_445BD4`).
+- **Alter Pitches** (303, `sub_43CDB3`): 2 x 15 tries; each at 1/2 picks `v = r(14)`, `u =
+  r(15 - v)` and swaps the notes of steps `u` and `u + v` (`sub_43CE89` swaps one byte).
+- **Alter Accents etc.** (303, `sub_43CEAB`): 2 x 15 rounds; in each, for each of slide, accent,
+  up, down and rest in turn, at 1/2 two steps `r(15)`, `r(15)` are picked and, when they differ,
+  that flag is swapped between them.
+- **Alter Pattern**: 303: Alter Pitches then Alter Accents (`sub_43CD98`). 808 (`sub_440BBE` →
+  `sub_440B07`) and 909 (`sub_444744` → `sub_44468D`): for every lane, two tries of swapping the
+  lane's bytes of two steps `r(15)`, `r(15)` when they differ.
+- **Alter Drum** (808, 909): the lane swap three times on the selected lane (`sub_441B9A`,
+  `sub_445B84`).
+
+`r(n)` is a 16-bit LCG, one per device class (303 `sub_43CC49` with state 0x4DE070, 808
+`sub_440A63` with 0x4DE074, 909 `sub_4445E9` with 0x4DE078): `w = 13709 * w + 13849` (mod 2^16),
+then `w / (65536 / (n + 1) + 1)` (integer division), so 0..n. Each state is seeded once, at its
+first use, from `sub_48D5C4` (6 x a timer value / 100) [G: the timer is the system's clock].
+
+**Both modes**: **Vintage ReBirth Synth Sound** (323) is section 12. **Preferences...** (324) is
+handled by the application, not the song window (no case in `sub_42C204`); its dialog is
+`docs/test_machine.md` section 5.
+
+**Only the song window handles these ids.** `sub_42C204` is the only caller of the pattern
+functions above (`sub_42B319`, `sub_42B48D`, `sub_42B928`, `sub_42BA21`, `sub_42B714`,
+`sub_43D14F`, `sub_448718`), and a byte search of the whole exe for `push 12Dh`, `push 12Fh`,
+`push 136h` and `sub eax, 12Dh` finds them only in `sub_42BC83`, `sub_42C204` and the
+application's `sub_40B977`, plus two dialog layout ids (0x43B259: the Song Information dialog's
+301; 0x448421: the Transpose dialog's 303). The
+303, 808 and 909 views have no handler of their own: the device the commands act on is chosen
+by the song window's focused row.
+
+### 28.4 Against orb
+
+Status: **exact** (the same behavior, nothing added or left out), **different** (how, also
+when orb only adds something, such as an Undo), **missing**, **orb-only**. "orb" is the
+standalone app; the web page (section 26) has the same Edit menu, but its Cut and Copy are the
+browser's clipboard events and its Paste Pattern pastes only what was copied in the page (a page
+cannot read the clipboard unasked); the plugin's Edit menu (section 20) has every pattern item,
+no Initialize items and no shortcut texts, and its Paste reads the system clipboard itself
+(section 16). The last column is the item's number in the decision task-382.
+
+| Item | Mode | Original | orb | Status | task-382 |
+|---|---|---|---|---|---|
+| Cut Pattern (Ctrl+X) | pattern | Copy, then Clear; in-app clipboard | the same edit; system clipboard (JSON, section 16; on the web the browser's cut event); target editor first; also in song mode; Undo | different (decided: task-287, task-290) | 1 |
+| Copy Pattern (Ctrl+C) | pattern | to the in-app clipboard; not modified | to the system clipboard (on the web the browser's copy event, and the page keeps its own copy); not modified | different (decided) | 2 |
+| Paste Pattern (Ctrl+V) | pattern | enabled only for the focused device's clipboard type; whole pattern; always modified | enabled with a song; wrong text refused with a message; whole pattern; no change, not modified; on the web only what was copied in the page | different | 3 |
+| Paste Replace | pattern | always disabled | none | exact | 4 |
+| Clear Pattern | pattern | steps cleared, header kept; modified | the same bytes; Undo; an empty pattern not rewritten nor marked modified | different | 5 |
+| Cut Loop (Ctrl+X) | song | record off, msgs 24 and 25: nothing happens in the DLL (OB-30); modified | Cut Pattern (pattern command) | different | 6 |
+| Copy Loop (Ctrl+C) | song | record off, msg 24: nothing (OB-30) | Copy Pattern | different | 7 |
+| Paste at Song Position (Ctrl+V) | song | record off, msg 26: nothing (OB-30); modified | Paste Pattern | different | 8 |
+| Paste Replace at Song Position | song | msg 27: nothing (OB-30); modified | none | different | 9 |
+| Clear | song | disabled | Clear Pattern | different | 10 |
+| Initialize Loop / Song from Pattern Mode | song | msgs 29 / 28 (task-306) | the same; orb's Undo (the user's change, 2026-11-25); not in the plugin (no song mode) | different (decided) | 11 |
+| Copy Touched Controls to Loop / Song (Ctrl+L / T) | song, record on | msgs 31 / 30 | none (not modelled); orb's Ctrl/Cmd+L is the file browser's path field | missing | 12 |
+| Shift Pattern Left / Right (Ctrl+J / K) | pattern | rotate all 16 steps | only the pattern editors' Shift, within the length | missing; different | 13 |
+| Shift Drum Left / Right | pattern, 808, 909 | rotate the selected lane | none | missing | 14 |
+| Transpose... | pattern, 303 | dialog, -12..12, octave flags carried; OB-31 | only the 303 editors' one-semitone buttons, wrapping in 13 rows, flags kept | missing; different | 15 |
+| Randomize Pattern / Accents etc. (Ctrl+R) / Pitches | pattern, 303 | as 28.3 | none | missing | 16 |
+| Randomize Pattern / Drum | pattern, 808, 909 | as 28.3 | none | missing | 17 |
+| Alter Pattern (Ctrl+Y) / Pitches / Accents etc. (Ctrl+U) | pattern, 303 | as 28.3 | none | missing | 18 |
+| Alter Pattern (Ctrl+Y) / Drum | pattern, 808, 909 | as 28.3 | none | missing | 19 |
+| Vintage ReBirth Synth Sound | both | Edit menu | Options menu | different (decided: task-047) | 20 |
+| Preferences... | both | the Preferences dialog | no dialog: Options > Play Mod Startup Sound, Audio Output..., MIDI Input... | different | 21 |
+| Undo (Ctrl/Cmd+Z) | both | none (no undo in the exe) | one level (section 18) | orb-only | 22 |
+| Duplicate Pattern (Ctrl/Cmd+D) | both | none | section 18 | orb-only | 22 |
+| 303-1, 303-2, 808, 909 Pattern Editor... (Ctrl/Cmd+E) | both | none | sections 23..25 | orb-only | 22 |
