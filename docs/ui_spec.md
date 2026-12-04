@@ -2538,8 +2538,9 @@ editor looks the same in the Classic and Modern skins):
   D8, where the arrow is disabled (no wrap; until task-290 they ran on from 303-1 D8 to 303-2
   A1). The bank buttons follow, and the panel selects the pattern, in both modes (the
   selection rules below). Copy, Paste (always enabled; the
-  clipboard is read on the click, task-287) and Clear; Length 1-16, a `DragValue`; and the Shuffle toggle,
-  the pattern's own shuffle flag (byte 0), not the song's shuffle amount.
+  clipboard is read on the click, task-287) and Clear; Length 1-16, a `DragValue`; the Shuffle toggle,
+  the pattern's own shuffle flag (byte 0), not the song's shuffle amount; and the randomizer's
+  dice button (section 23.1).
 - **The step numbers** 1 to 16 over the grid; the playing step's number is amber.
 - **The note grid**: the piano roll's 13 keys on the left, low C at the bottom to the C an
   octave above at the top (pitch 0x0c is real data, so the 13th key is needed); every key is
@@ -2604,7 +2605,8 @@ next time the step plays, marks the song modified and is saved. The panel's pend
 noted and sent first, so a panel edit made before forgets the Undo before the editor's change
 sets its own. The write sets the one-level Undo (section 18) with the pattern's former bytes,
 named after the change: "Edit Pattern" (notes, pauses and flags), "Shift Pattern", "Transpose
-Pattern", "Clear Pattern", "Paste Pattern", "Pattern Length", "Pattern Shuffle". A drag is one
+Pattern", "Clear Pattern", "Paste Pattern", "Pattern Length", "Pattern Shuffle", "Randomize
+Pattern" and "Alter Pattern" (the randomizer's Apply, section 23.1). A drag is one
 change: its later writes keep the Undo of its first (a drag of the Length value too). A change
 that leaves the bytes as they were writes nothing and keeps the Undo. The plugin's Edit menu
 has the same Undo item, with no shortcut (its editor takes no keys; section 20).
@@ -2629,6 +2631,124 @@ is set by Enter (or a click elsewhere), not as each key is typed, so it is one c
 cancels it. egui 0.37's `DragValue` sets a typed value in the frame after an Escape (the field
 lost the focus and the Escape is no longer pressed), so `editor_frame::value_field` drops a
 change in the frames right after an Escape on the focused field.
+
+### 23.1 The randomizer (task-379)
+
+Designed by the user on 2026-12-04 from lovkov-ops' closed pull request 9 (its `random.rs`
+and `scale.rs`; the rest of that pull request was not taken). Code:
+`crates/orb-ui/src/randomizer.rs` (the settings, the rolls, the overlay; unit tests) and
+`crates/orb-ui/src/pattern_editor.rs` (the panel, the highlights, the live overlay); tests:
+`crates/orb-ui/tests/pattern_editor.rs` (the randomizer's section) and
+`crates/orb-plugin/tests/editor.rs` `the_randomizers_overlay_stays_out_of_the_plugins_state_until_apply`.
+The 808 and 909 editors have none. The standalone app, the plugin's editor and the web page
+alike.
+
+**Opening.** A dice button after Shuffle in each 303 window's top row (a die's five-pip face,
+painted in code like the editor's arrows; tooltip "Randomizer"). A click latches it and the
+window widens to the right, uncovering the panel (96 points wide, a line between; the wider
+window, about 604 points, still fits the panel at its native 624-point width); a
+second click, or closing the window, collapses it.
+
+**The panel**, top to bottom:
+- The header **Randomizer** (the window title's font, larger and brighter than the section
+  labels) over a thin line.
+- **Scale**, a dropdown: "None" (no note row), "Chromatic (All Notes)", then the scales rooted
+  on C (no key: the 303's octave is C to high C): Major, Minor, Harmonic minor, Dorian,
+  Phrygian, Major pentatonic, Minor pentatonic, Blues, Whole-tone, Diminished (whole-half) and
+  Bass (root, fifth, flat seventh). An entry sets the highlighted note rows (high C with C). The
+  dropdown shows the entry the highlighted rows equal, and nothing for a manual highlight that
+  is none of them.
+- **Random** and **Alter**, two buttons, one selected.
+- **Amount**: Note, Accent and Slide, sliders 0..100%.
+- **Reroll** and **Apply**.
+
+**The rows it changes.** While the panel is open, the piano keys and the Up, Down, Accent and
+Slide labels are pressable: a highlighted row (an amber bar on its label, an amber tint over
+its grid row) is one the randomizer changes. A press toggles the row under it; a drag gives
+every row it crosses the value the first row took (from an unhighlighted row it highlights,
+from a highlighted one it clears), as on the step grid. The highlighted note rows are the notes
+Random draws from.
+
+**Stable randomness.** A roll gives every step fixed numbers in 0..1 (a seed through
+xorshift64*: for Random a note, pitch, up/down, direction, accent and slide number; for Alter
+one number shared by all the rows and one shuffle order). An amount compares the same numbers
+with another threshold, so a slider only adds or removes values at the edge and never
+reshuffles; Reroll makes a new roll with the same settings. Everything works within the
+pattern's length; the header and the steps beyond it stay.
+
+**Random** makes new values in the highlighted rows:
+- Note (with any note row highlighted): a step is a note when its number is below the amount x
+  0.75 (100% is the natural random line, about 3 steps in 4; less thins it in a fixed order;
+  0% all rests), its pitch drawn from the highlighted rows; a rest keeps its stored pitch.
+- Up and Down follow the Note amount on the note steps: on when the step's number is below the
+  amount x 0.25 (about 1 note in 4 at 100%); with both highlighted the amount x 0.5 is split
+  between them by a second number, never both on one step; a rest gets neither. Up alone clears
+  a Down where it sets an Up, and the reverse: the one exception to "only the highlighted rows
+  change", as in Alter below (task-380 point 7 asks the user whether to keep it).
+- Accent and Slide: on when the step's number is below the amount (0% none, 50% a fair coin,
+  100% every step).
+
+**Alter** moves the values the pattern has. A row's amount is the share of the steps that take
+part (their shared number below it); they pass their values along one cycle in the roll's
+shuffle order, so at 100% every taking-part step's value moves elsewhere. All rows share the
+numbers and the order, so rows with equal amounts move together and different amounts drift
+apart. The Note row (when any note row is highlighted: the note with its rest flag), Up and
+Down use the Note amount; Accent and Slide their own. The highlighted note rows filter the Note
+row (the user's decision of 2026-12-04, task-380): only rests and notes on highlighted rows take
+part, a note on another row keeps its step, and the cycle runs over the remaining steps; Up and
+Down (flags) are not filtered. When Up or Down moves alone onto a step
+that has the other, the one moved in stays and the other is cleared, though its row is not
+highlighted: the exception named under Random (task-380 point 7).
+
+**The overlay.** The randomized pattern is a function of the base pattern, the settings and the
+roll, recomputed whenever one changes, and heard at once: it plays only while both the window
+and its panel are open.
+- The editor shows the overlay; where it removed or moved a note or flag of the base, the
+  base's cell is outlined. Manual edits (clicks, drags, Shift, Transpose, Paste, Clear, Undo)
+  edit the base, and the overlay is made again on top of it. Copy copies the base.
+- Switching the window's pattern (its controls, the panel's selection, song mode's patterns)
+  restores the old pattern and puts the overlay on the new one.
+- **Apply** writes the overlay into the pattern as one edit: one Undo, named "Randomize
+  Pattern" or "Alter Pattern", and the song is modified. The applied pattern then plays as it
+  is: the overlay rests on that pattern until the settings, the roll or the window's pattern
+  change (so Alter does not alter the applied pattern again at once). Closing and reopening the
+  panel or the window does not end the rest; a switch to another pattern does, also when the
+  window comes back to the applied one.
+- Closing the panel reverts (the base plays again) and keeps the panel's settings and roll.
+  Closing the window with the panel open removes the overlay and closes the panel, so a
+  reopened editor shows what plays. Closing the plugin's editor (its GUI) with the panel open,
+  or a failed frame that drops the panel, restores the song's patterns too: the instance keeps
+  a list of the patterns it sent unsaved and sends the document's again
+  (`OrbParams::restore_unsaved`, from `EditorApp::editor_closed`, the failed frame and the next
+  opening for what a full queue refused).
+- A new song (File > New, Open, a plugin's state or song load) closes the panel: no overlay of
+  the old song reaches the new one.
+
+**How it reaches the engine** (the mechanism). The song model never holds an overlay: the
+link's pattern mirror (what Save, Export, the plugin's state and its clip export write) keeps
+the base. The overlay goes to the engine as a whole-pattern command (msg 41 sub 44's
+`Command::Pattern`) by `Link::send_unsaved_pattern`, which uses `Port::send_unsaved`: the
+native player and the web's worklet send it as any command, and the plugin's port sends it to
+the engine without its state's copy (`OrbParams::edit_unsaved`, not `edit`). The editor keeps
+what it sent (the pattern, the bytes, the link's `pattern_rev`). `App::randomizer_sync` runs
+every frame after the windows: it sends the overlay when it changed or when `pattern_rev` moved
+(it moves on every write of the mirror, a panel step or header edit, a song loaded or shown,
+and a new player generation: the engine may then hold another copy), and sends the mirror's
+base back where an overlay was sent and no longer plays. A send waits while older commands wait
+in the link's backlog or the pattern waits as an unplayed Undo's, so the engine never takes an
+older copy after a newer one. So right after Edit > Undo of the window's pattern while the row
+plays another one (`Link::set_pattern_unplayed`), the overlay is not heard until the engine
+leaves the pattern it plays. A send sets no new follow mark (`Link::mark`): a pattern carries
+none of the values the panel takes from the engine, so a slider's drag does not hold the
+panel's following back (on the web the worklet's count of unapplied commands still includes
+it, a few milliseconds). The modified flag changes only on Apply.
+
+**Settings.** The panel's settings (the highlighted rows, Random or Alter, the amounts) are
+kept per window in the settings file, as the tables `randomizer_303_1` and `randomizer_303_2`
+(`mode`, `notes`, `rows`, `note`, `accent`, `slide`; absent while they are the defaults:
+Random, the Minor scale, Accent and Slide highlighted, Note 100%, Accent and Slide 25%), not
+in the song. They are written when the mouse is let go. The roll is not kept: each run starts
+with a new one.
 
 ## 24. The 808 pattern editor (task-280)
 
