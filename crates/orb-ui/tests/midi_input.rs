@@ -205,8 +205,9 @@ fn notes_follow_the_keyboard_mode_and_the_banks() {
     h.app.panel.rows[2].bank = 1;
     h.play("Keys", &[&[0x90, 43, 100]]);
     assert_eq!(h.app.panel.rows[2].pattern, 8);
-    // Program Synth: the pattern notes select nothing (step programming is task-189's)
+    // Program Synth: the pattern notes select nothing (they program steps, task-189)
     h.app.key_mode = KeyMode::Synth;
+    h.app.panel.focus = 0;
     h.play("Keys", &[&[0x90, 44, 100]]);
     assert_eq!(h.app.panel.rows[2].pattern, 8);
     // note 96 sets Select Patterns, 95 Program Synth, as the Options menu
@@ -338,4 +339,196 @@ fn the_midi_led_lights_for_300_ms_after_any_message() {
         "green: {:?}",
         at(&lit_img)
     );
+}
+
+/// The engine's bytes of pattern `p` of row `r` (the link's layout: 98 bytes a 303 pattern,
+/// 194 a drum pattern, the steps from byte 2), checked against the link's mirror.
+fn engine_pattern(h: &mut Harness, r: usize, p: u8) -> Vec<u8> {
+    let plen = if r < 2 { 98 } else { 194 };
+    let all = h.audio.current_mut().frame.devices.channels[r]
+        .patterns_mut()
+        .unwrap()
+        .to_vec();
+    let bytes = all[plen * p as usize..][..plen].to_vec();
+    assert_eq!(
+        bytes,
+        h.app.link.as_ref().unwrap().pattern(r, p),
+        "the mirror"
+    );
+    bytes
+}
+
+/// Program Synth by MIDI (task-189, docs/standard_midi_mapping.md section 7): a 303 note
+/// presses its button (held until the note-off) and programs the edit step; the drum notes
+/// select the instrument and toggle its step; each edit is on the panel and in the engine's
+/// pattern, and marks the song modified.
+#[test]
+fn program_synth_notes_program_steps_on_the_panel_and_in_the_engine() {
+    let mut h = Harness::new(&["Keys"], "");
+    h.app.key_mode = KeyMode::Patterns;
+    // note 95: Program Synth; note 65: the 303-1 has the focus
+    h.play("Keys", &[&[0x90, 95, 100], &[0x90, 65, 100]]);
+    assert_eq!(h.app.key_mode, KeyMode::Synth);
+    assert_eq!(h.app.panel.focus, 0);
+    assert!(!h.app.doc.modified);
+    let p = h.app.panel.rows[0].pattern;
+    // the pitch key G (note 19): held while the note is, the edit step's note
+    let edit = h.app.panel.synth[0].edit as usize;
+    h.play("Keys", &[&[0x90, 19, 100]]);
+    assert!(h.app.key_held("tb303_1.key7"));
+    assert_eq!(h.app.panel.synth[0].patterns[p as usize][edit].note, 7);
+    assert_eq!(engine_pattern(&mut h, 0, p)[2 + 6 * edit], 7);
+    assert!(h.app.doc.modified);
+    h.play("Keys", &[&[0x80, 19, 0]]);
+    assert!(!h.app.key_held("tb303_1.key7"));
+    // Accent (27) toggles the step's accent; note 31 is Back as 30 (OB-25): one step back per
+    // press, held Back pressed again does nothing
+    h.play("Keys", &[&[0x90, 27, 100], &[0x80, 27, 0]]);
+    assert!(h.app.panel.synth[0].patterns[p as usize][edit].accent);
+    assert_eq!(engine_pattern(&mut h, 0, p)[2 + 6 * edit + 2], 1);
+    h.app.panel.synth[0].edit = 5;
+    h.play("Keys", &[&[0x90, 30, 100], &[0x90, 31, 100]]);
+    assert_eq!(h.app.panel.synth[0].edit, 4);
+    h.play("Keys", &[&[0x80, 31, 0], &[0x90, 31, 100], &[0x80, 31, 0]]);
+    assert_eq!(h.app.panel.synth[0].edit, 3);
+
+    // the 808 (note 67): BD (note 29), step 5 (note 16) on, then off again
+    h.play(
+        "Keys",
+        &[&[0x90, 67, 100], &[0x90, 29, 100], &[0x90, 16, 100]],
+    );
+    assert_eq!((h.app.panel.focus, h.app.panel.inst808), (2, 1));
+    assert!(h.app.panel.steps808[1][4]);
+    let p = h.app.panel.rows[2].pattern;
+    assert_eq!(engine_pattern(&mut h, 2, p)[2 + 12 * 4 + 1], 1);
+    h.play("Keys", &[&[0x90, 16, 100]]);
+    assert!(!h.app.panel.steps808[1][4]);
+    assert_eq!(engine_pattern(&mut h, 2, p)[2 + 12 * 4 + 1], 0);
+
+    // the 909 (note 68): AC (note 28) step 1 (note 12) takes 1, not the mouse's 2; OH (37)
+    // step 2, then CH (36) step 2: the note does not clear the other hi-hat (sub_447153 alone)
+    h.play(
+        "Keys",
+        &[&[0x90, 68, 100], &[0x90, 28, 100], &[0x90, 12, 100]],
+    );
+    assert_eq!(h.app.panel.steps909[0][0], 1);
+    h.play(
+        "Keys",
+        &[
+            &[0x90, 37, 100],
+            &[0x90, 13, 100],
+            &[0x90, 36, 100],
+            &[0x90, 13, 100],
+        ],
+    );
+    assert_eq!(h.app.panel.inst909, 8);
+    assert_eq!(
+        (h.app.panel.steps909[8][1], h.app.panel.steps909[9][1]),
+        (1, 1)
+    );
+    let p = h.app.panel.rows[3].pattern;
+    let bytes = engine_pattern(&mut h, 3, p);
+    assert_eq!((bytes[2], bytes[2 + 12 + 8], bytes[2 + 12 + 9]), (1, 1, 1));
+    // note 40: the Flam button
+    let flam = h.app.panel.toggle_on("tr909.flam_button");
+    h.play("Keys", &[&[0x90, 40, 100]]);
+    assert_eq!(h.app.panel.toggle_on("tr909.flam_button"), !flam);
+}
+
+/// The review of task-189 (2026-12-04): a pitch key only sets a step's pitch, so a sequence of
+/// keys alone leaves a cleared pattern silent. The full programming sequence (the
+/// `midi_source synth` example's, `PROGRAM_SYNTH_DEMO`) on the 303-1's pattern cleared (the
+/// harness's empty song, and the Clear button as the user's check uses it on a new song) gives
+/// steps that are notes in the engine's pattern, and Play sounds the 303-1 and the 808.
+#[test]
+fn the_program_synth_demo_programs_notes_that_play() {
+    let mut h = Harness::new(&["Keys"], "");
+    h.app.panel.press("tb303_1.clear", 0.0);
+    h.calls(2);
+    assert_eq!(h.app.panel.rows[0].pattern, 0);
+    let before = engine_pattern(&mut h, 0, 0);
+    assert!(
+        (0..16).all(|s| before[2 + 6 * s + 5] == 1),
+        "the cleared pattern is all rests"
+    );
+    for (note, _) in orb_player::midi::PROGRAM_SYNTH_DEMO {
+        h.play("Keys", &[&[0x90, note, 100]]);
+        h.play("Keys", &[&[0x80, note, 0]]);
+    }
+    // the 303-1's A1: steps 1..4 are notes C, D#, G, high C (step 1 accented), the rest rests
+    let p303 = engine_pattern(&mut h, 0, 0);
+    let step = |s: usize| &p303[2 + 6 * s..][..6];
+    for (s, note) in [0u8, 3, 7, 12].into_iter().enumerate() {
+        assert_eq!(step(s)[0], note, "step {} note", s + 1);
+        assert_eq!(step(s)[5], 0, "step {} is a note, not a rest", s + 1);
+    }
+    assert_eq!(step(0)[2], 1, "step 1 accented");
+    assert!((4..16).all(|s| step(s)[5] == 1));
+    assert!(!h.app.panel.synth[0].pitch_mode);
+    // the 808's A1: BD on the quarter notes
+    let p808 = engine_pattern(&mut h, 2, 0);
+    for s in 0..16 {
+        assert_eq!(
+            p808[2 + 12 * s + 1],
+            u8::from(s % 4 == 0),
+            "808 BD step {}",
+            s + 1
+        );
+    }
+    // Play (note 69): the 303-1's channel and the 808's sound
+    h.play("Keys", &[&[0x90, 69, 100], &[0x80, 69, 0]]);
+    assert!(h.app.panel.transport.playing);
+    let (mut m303, mut m808) = (0u8, 0u8);
+    for _ in 0..100 {
+        h.calls(20);
+        let meter = |id: &str| h.app.panel.meters.get(id).copied().unwrap_or(0);
+        m303 = m303.max(meter("mixer1.meter"));
+        m808 = m808.max(meter("mixer3.meter"));
+    }
+    assert!(m303 > 0, "the 303-1 is heard");
+    assert!(m808 > 0, "the 808 is heard");
+}
+
+/// A 303 button held by a MIDI note never sticks (task-189's review, docs/standard_midi_mapping.md
+/// section 10): its note-off releases it after a focus change, and a change of the keyboard
+/// mode (the Options menu) or of the channel lets go of every held button.
+#[test]
+fn midi_held_buttons_are_released_after_focus_mode_and_channel_changes() {
+    let mut h = Harness::new(&["Keys"], "");
+    h.app.key_mode = KeyMode::Synth;
+    h.play("Keys", &[&[0x90, 65, 100], &[0x90, 27, 100]]);
+    assert!(h.app.key_held("tb303_1.accent"));
+    // the focus moves to the 808 (a click on its row), then the note-off: released
+    h.app.panel.focus = 2;
+    h.frame();
+    h.play("Keys", &[&[0x80, 27, 0]]);
+    assert!(!h.app.key_held("tb303_1.accent"));
+    // and pressed again by its next note-on (not swallowed)
+    h.app.panel.focus = 0;
+    h.play("Keys", &[&[0x90, 27, 100]]);
+    assert!(h.app.key_held("tb303_1.accent"));
+    // the Options menu's mode changes: let go, and the late note-off does nothing
+    h.app.key_mode = KeyMode::Patterns;
+    h.frame();
+    h.frame();
+    assert!(h.app.panel.midi_held.is_empty());
+    h.play("Keys", &[&[0x80, 27, 0]]);
+    assert!(h.app.panel.midi_held.is_empty());
+    // a MIDI mode note releases first too
+    h.app.key_mode = KeyMode::Synth;
+    h.play("Keys", &[&[0x90, 32, 100]]);
+    assert!(h.app.key_held("tb303_1.pitch_button"));
+    h.play("Keys", &[&[0x90, 96, 100]]);
+    assert_eq!(h.app.key_mode, KeyMode::Patterns);
+    assert!(h.app.panel.midi_held.is_empty());
+    // the channel changes while a button is held: let go
+    h.app.key_mode = KeyMode::Synth;
+    h.play("Keys", &[&[0x90, 25, 100]]);
+    assert!(h.app.key_held("tb303_1.down"));
+    h.app.midi_choose(MidiChoice {
+        device: Device::Any,
+        channel: 2,
+    });
+    h.frame();
+    assert!(h.app.panel.midi_held.is_empty());
 }

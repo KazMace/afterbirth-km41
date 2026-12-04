@@ -659,7 +659,8 @@ See OB-8 for the unclean buffer.
   focused.
 - **Effect.** UI only: the step cursor moves back instead of forward.
 - **Corpus.** None.
-- **orb.** Not mapped yet (orb's MIDI layer ignores the Program Synth notes).
+- **orb.** The same: notes 30 and 31 both press Back (task-189; `crates/orb-player/src/midi.rs`
+  `SynthButton::of_note`, `docs/standard_midi_mapping.md` section 7.1).
 - **Home.** `docs/standard_midi_mapping.md` sections 7 and 9.
 
 ## 7. Song saving (Rebirth.exe)

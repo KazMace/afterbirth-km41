@@ -190,7 +190,12 @@ impl MidiIn {
 
     /// The names of the open inputs.
     pub fn open_names(&self) -> Vec<&str> {
-        self.open.iter().map(|o| o.port.name.as_str()).collect()
+        self.open_iter().collect()
+    }
+
+    /// The names of the open inputs, without a list (a per-frame comparison).
+    pub fn open_iter(&self) -> impl Iterator<Item = &str> {
+        self.open.iter().map(|o| o.port.name.as_str())
     }
 
     /// The time the timestamps of [`MidiIn::time_of`] count from.

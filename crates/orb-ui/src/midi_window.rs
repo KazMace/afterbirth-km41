@@ -35,6 +35,20 @@ pub struct MidiInput {
     pub(crate) last: Option<Instant>,
     packets: Vec<Packet>,
     actions: Vec<Timed<Action>>,
+    /// What the 303 buttons MIDI holds were pressed under ([`Held`]); `None` while none is.
+    held: Option<Held>,
+}
+
+/// What a 303 button that a MIDI note holds depends on: when any of it changes (the channel,
+/// the keyboard mode, the song, the device choice or the open inputs), the note-off may never
+/// come, so the buttons are let go (`docs/standard_midi_mapping.md` section 10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Held {
+    channel: u8,
+    mode: KeyMode,
+    doc: u64,
+    device: Device,
+    ports: Vec<String>,
 }
 
 /// The text the Device list shows for `d`.
@@ -63,6 +77,7 @@ impl App {
             last: None,
             packets: Vec::new(),
             actions: Vec::new(),
+            held: None,
         });
         self.midi_events(events);
     }
@@ -93,8 +108,71 @@ impl App {
         }
     }
 
+    /// What the MIDI-held buttons depend on now (made once per hold).
+    fn midi_held_context(&self) -> Option<Held> {
+        let m = self.midi.as_ref()?;
+        Some(Held {
+            channel: self.settings.midi.channel,
+            mode: self.key_mode,
+            doc: self.doc_serial(),
+            device: m.input.device().clone(),
+            ports: m.input.open_iter().map(String::from).collect(),
+        })
+    }
+
+    /// Whether `h` is what the MIDI-held buttons depend on now, compared without allocating
+    /// (each frame while a button is held).
+    fn midi_held_same(&self, h: &Held) -> bool {
+        let Some(m) = self.midi.as_ref() else {
+            return false;
+        };
+        h.channel == self.settings.midi.channel
+            && h.mode == self.key_mode
+            && h.doc == self.doc_serial()
+            && h.device == *m.input.device()
+            && m.input.open_iter().eq(h.ports.iter().map(String::as_str))
+    }
+
+    /// Lets go of every 303 button a MIDI note holds, in the mapping and on the panel.
+    pub fn midi_release_held(&mut self) {
+        if let Some(m) = &mut self.midi {
+            // the mapping's releases are dropped: the panel's held buttons are cleared directly
+            m.mapping.release_held(0, &mut Vec::new());
+            m.held = None;
+        }
+        self.panel.midi_held.clear();
+    }
+
+    /// Once a frame: the held buttons are let go when what they were pressed under changed.
+    fn midi_check_held(&mut self) {
+        if self.panel.midi_held.is_empty() {
+            // the mapping's held notes without a held panel button (a second press of a held
+            // button) are stale: forgotten
+            if let Some(m) = &mut self.midi {
+                m.mapping.release_held(0, &mut Vec::new());
+                m.held = None;
+            }
+            return;
+        }
+        let Some(m) = &self.midi else {
+            self.panel.midi_held.clear();
+            return;
+        };
+        match &m.held {
+            None => {
+                let now = self.midi_held_context();
+                if let Some(m) = &mut self.midi {
+                    m.held = now;
+                }
+            }
+            Some(h) if !self.midi_held_same(h) => self.midi_release_held(),
+            Some(_) => {}
+        }
+    }
+
     /// Applies `choice` at once (the window): the inputs it names are opened and it is saved.
     pub fn midi_choose(&mut self, choice: MidiChoice) {
+        self.midi_release_held();
         self.settings.set_midi(choice.clone());
         if let Err(e) = self.settings.save() {
             self.fail(e);
@@ -129,15 +207,19 @@ impl App {
             }
             _ => f64::NEG_INFINITY,
         };
-        if !m.packets.is_empty() {
-            self.midi_map();
+        // a change of the channel, the mode, the song or the inputs since the last frame lets go
+        // of the held buttons before the new messages
+        self.midi_check_held();
+        if self.midi.as_ref().is_some_and(|m| !m.packets.is_empty()) {
+            self.midi_map(now);
         }
         self.midi_events(events);
+        self.midi_check_held();
     }
 
     /// The drained messages through the mapping: the commands to the player, the view's
     /// changes to the panel and the Options menu.
-    fn midi_map(&mut self) {
+    fn midi_map(&mut self, now: f64) {
         let Some(m) = &mut self.midi else {
             return;
         };
@@ -149,10 +231,12 @@ impl App {
         if let Some(link) = &mut self.link {
             m.mapping.follow(link.player().snapshot());
         }
-        // the banks the panel shows (a click on a bank button changes them too)
+        // the banks the panel shows (a click on a bank button changes them too), and its focus
+        // (the row Program Synth's notes program)
         for (r, row) in self.panel.rows.iter().enumerate() {
             m.mapping.set_bank(r, row.bank);
         }
+        m.mapping.set_focus(self.panel.focus as u8);
         m.actions.clear();
         for p in &m.packets {
             let t = m.input.time_of(p);
@@ -173,6 +257,21 @@ impl App {
                         MidiKeyMode::Patterns => KeyMode::Patterns,
                     }
                 }
+                // Program Synth: the panel's step editor, as the mouse; its edits are the
+                // panel's events, which `Link::sync` sends and which mark the song modified
+                Action::Synth {
+                    synth,
+                    button,
+                    pressed,
+                } => {
+                    let id = format!("tb303_{}.{}", synth.min(1) + 1, button.name());
+                    self.panel.midi_button(&id, pressed, now);
+                }
+                Action::DrumStep { device, step } => {
+                    let is808 = device == orb_engine::song::Device::Tr808;
+                    self.panel.toggle_drum_step(is808, step as usize);
+                }
+                Action::Flam => self.panel.press("tr909.flam_button", now),
                 Action::Play | Action::Stop | Action::Record(_) | Action::Locate(_) => {
                     commands.extend(a.event.command());
                 }

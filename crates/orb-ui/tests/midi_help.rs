@@ -4,7 +4,9 @@
 use std::collections::BTreeSet;
 
 use orb_player::midi::KeyMode;
-use orb_ui::midi_help::{self, CcRow, PatternRow, cc_rows, note_text, page, pattern_rows};
+use orb_ui::midi_help::{
+    self, CcRow, PatternRow, cc_rows, note_text, page, pattern_rows, synth_note_text, synth_rows,
+};
 use orb_ui::plugin_usage::Block;
 
 const DOC: &str = include_str!("../../../docs/standard_midi_mapping.md");
@@ -248,9 +250,15 @@ fn the_page_shows_the_channel_and_every_row() {
             "Control changes",
         ]
     );
-    // Program Synth notes: not mapped yet (task-189), and the page says so
-    assert!(!midi_help::synth_notes_mapped());
-    assert!(text.contains("notes below 64 do nothing yet"));
+    // Program Synth notes (task-189): the page says what they do
+    assert!(text.contains("the notes below 64 program the steps"));
+    assert!(text.contains("a note-off only lets go of a 303 button"));
+    for s in ["303-1, 303-2", "808, 909"] {
+        assert!(
+            p.contains(&Block::Heading(3, s.into())),
+            "a Program Synth table for {s}"
+        );
+    }
     let table_rows: usize = p
         .iter()
         .map(|b| match b {
@@ -258,8 +266,11 @@ fn the_page_shows_the_channel_and_every_row() {
             _ => 0,
         })
         .sum();
-    // 4 pattern rows, 33 switch notes, every CC row
-    assert_eq!(table_rows, 4 + 33 + cc_rows().len());
+    // 4 pattern rows, 8 rows of the 303's Program Synth notes (the keys, 25..29, 30..31, 32),
+    // 14 of the drums' (the steps, the 12 instruments, the Flam), 33 switch notes, every CC row
+    assert_eq!(synth_rows(0).len(), 8);
+    assert_eq!(synth_rows(3).len(), 14);
+    assert_eq!(table_rows, 4 + 8 + 14 + 33 + cc_rows().len());
     for s in [
         "303-1", "303-2", "808", "909", "Mixer", "PCF", "Delay", "Dist", "Comp",
     ] {
@@ -310,5 +321,49 @@ fn the_page_has_no_fallback_rows() {
             "CC {}: {r:?}",
             r.cc
         );
+    }
+}
+
+/// Program Synth (doc section 7): the 303's table, row by row, and the drums' note by note.
+#[test]
+fn the_program_synth_notes_are_the_docs() {
+    let doc303 = doc_rows("7.1 The 303s");
+    assert_eq!(doc303.len(), 8);
+    for r in 0..2 {
+        let shown: Vec<(Vec<u8>, String)> = synth_rows(r);
+        let want: Vec<(Vec<u8>, String)> = doc303
+            .iter()
+            .map(|row| (numbers(&row[0]), row[1].clone()))
+            .collect();
+        assert_eq!(shown, want, "303-{}", r + 1);
+    }
+    let drums = doc_rows("7.2 The 808 and the 909");
+    assert_eq!(drums.len(), 3);
+    let mut seen = BTreeSet::new();
+    for row in &drums {
+        for (k, n) in numbers(&row[0]).into_iter().enumerate() {
+            seen.insert(n);
+            for (r, cell) in [(2, &row[1]), (3, &row[2])] {
+                let shown = synth_note_text(n, r);
+                let want = if cell == "nothing" {
+                    None
+                } else if let Some(list) = cell.strip_prefix("Select ") {
+                    Some(format!("Select {}", list.split(", ").nth(k).unwrap()))
+                } else {
+                    Some(cell.clone())
+                };
+                assert_eq!(shown, want, "note {n}, row {r}");
+            }
+        }
+    }
+    assert_eq!(seen, (12..=40).collect());
+    // nothing else below 64
+    for n in (0..12).chain(41..64) {
+        for r in 0..4 {
+            assert_eq!(synth_note_text(n, r), None, "note {n}, row {r}");
+        }
+    }
+    for n in 33..64 {
+        assert_eq!(synth_note_text(n, 0), None, "note {n}");
     }
 }

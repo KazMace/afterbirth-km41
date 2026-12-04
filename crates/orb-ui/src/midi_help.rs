@@ -16,7 +16,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use egui::{self, Context, Key, Modifiers, RichText};
 use orb_engine::song::Device;
-use orb_player::midi::{Action, KeyMode, ROWS, StandardMapping, State, Timed, control_change};
+use orb_player::midi::{
+    Action, KeyMode, ROWS, StandardMapping, State, SynthButton, Timed, control_change,
+};
 
 use crate::app::App;
 use crate::palette::AMBER;
@@ -291,10 +293,63 @@ pub fn pattern_rows() -> Vec<PatternRow> {
     rows.into_values().collect()
 }
 
-/// Whether a note does anything in Program Synth mode below 64 (the original programs steps;
-/// task-189 maps them).
-pub fn synth_notes_mapped() -> bool {
-    (0..64).any(|n| note_text(n, KeyMode::Synth).is_some())
+/// The 808's and the 909's instruments in their selection order (0 = AC; the notes 28..39 and
+/// CC 64 / 93, `docs/standard_midi_mapping.md` section 7).
+pub const INSTRUMENTS_808: [&str; 12] = [
+    "AC", "BD", "SD", "LT", "MT", "HT", "RS", "CP", "CB", "CY", "OH", "CH",
+];
+pub const INSTRUMENTS_909: [&str; 12] = [
+    "AC", "BD", "SD", "LT", "MT", "HT", "RS", "CP", "CH", "OH", "CC", "RC",
+];
+
+/// What the note-on of `note` does in Program Synth mode with the focus on row `r` (0..=3),
+/// as the page's words; `None`: nothing.
+pub fn synth_note_text(note: u8, r: u8) -> Option<String> {
+    let mut m = StandardMapping::new();
+    m.mode = KeyMode::Synth;
+    m.set_focus(r);
+    let mut out: Vec<Timed<Action>> = Vec::new();
+    m.feed(0, &[0x90, note, 100], &mut out);
+    Some(match out.first()?.event {
+        Action::Synth { button, .. } => match button {
+            SynthButton::Key(_) => "Pitch keys C to the high C".into(),
+            SynthButton::Down => "Octave Down".into(),
+            SynthButton::Up => "Octave Up".into(),
+            SynthButton::Accent => "Accent".into(),
+            SynthButton::Slide => "Slide".into(),
+            SynthButton::NotePause => "Note/Pause".into(),
+            SynthButton::Back => "Back".into(),
+            SynthButton::PitchMode => "Pitch Mode".into(),
+        },
+        Action::DrumStep { .. } => "Steps 1..16 of the selected instrument, on/off".into(),
+        Action::Instrument { device, index } => {
+            let names = if device == Device::Tr808 {
+                INSTRUMENTS_808
+            } else {
+                INSTRUMENTS_909
+            };
+            format!("Select {}", names[index as usize % 12])
+        }
+        Action::Flam => "Flam button on/off".into(),
+        // the notes from 64 up: the switches' table
+        _ => return None,
+    })
+}
+
+/// The Program Synth notes of row `r` (0..=3), below 64: runs of notes that do the same, as
+/// (the notes, what they do).
+pub fn synth_rows(r: u8) -> Vec<(Vec<u8>, String)> {
+    let mut rows: Vec<(Vec<u8>, String)> = Vec::new();
+    for n in 0..64u8 {
+        let Some(t) = synth_note_text(n, r) else {
+            continue;
+        };
+        match rows.last_mut() {
+            Some((notes, last)) if *last == t && notes.last() == Some(&(n - 1)) => notes.push(n),
+            _ => rows.push((vec![n], t)),
+        }
+    }
+    rows
 }
 
 /// A range of note numbers as text: "17..24".
@@ -312,8 +367,8 @@ pub fn page(channel: u8) -> Vec<Block> {
         Block::Para(format!(
             "OpenRB-338 listens on **MIDI channel {channel}**, the channel set in Options > \
              MIDI Input... (Device \"None\" turns MIDI input off). Only note-ons and control \
-             changes on that channel act; a note-off does nothing. The controls move on the \
-             panel as for a mouse change."
+             changes on that channel act; a note-off only lets go of a 303 button that a \
+             Program Synth note holds. The controls move on the panel as for a mouse change."
         )),
         Block::Heading(2, "Notes: pattern selection (Select Patterns mode)".into()),
         Block::Para(
@@ -344,19 +399,38 @@ pub fn page(channel: u8) -> Vec<Block> {
         rows,
     ));
     b.push(Block::Heading(2, "Notes: Program Synth mode".into()));
-    b.push(Block::Para(if synth_notes_mapped() {
-        "With Options > Program Synth on, notes 12..63 program the steps of the focused \
-         section."
-            .into()
-    } else {
-        "With Options > Program Synth on, notes below 64 do nothing yet: the original \
-         programs the focused section's steps with them, which OpenRB-338 does not do yet. \
-         The notes from 64 up work as below."
-            .into()
-    }));
+    b.push(Block::Para(
+        "With Options > Program Synth on, the notes below 64 program the steps of the section \
+         with the focus (a click in a row, the arrow keys or the focus notes 65..68), as its \
+         buttons do. On a 303 a note presses its button and the note-off lets it go; a pitch \
+         key sets only the pitch of the edit step, and Note/Pause makes the step a note or a \
+         rest (a cleared step is a rest); on the 808 and the 909 a step note sets the step \
+         of the selected instrument in the shown pattern to on (a low note on the 909) or \
+         off. The notes from 64 up work as below."
+            .into(),
+    ));
+    b.push(Block::Heading(3, "303-1, 303-2".into()));
+    let rows = synth_rows(0)
+        .into_iter()
+        .map(|(notes, t)| vec![span(&notes), t])
+        .collect();
+    b.push(Block::Table(vec!["Note".into(), "Button".into()], rows));
+    b.push(Block::Heading(3, "808, 909".into()));
+    let (r808, r909) = (synth_rows(2), synth_rows(3));
+    let mut rows = Vec::new();
+    for (notes, t) in &r909 {
+        let other = r808
+            .iter()
+            .find(|(n, _)| n == notes)
+            .map_or("nothing".to_string(), |(_, t)| t.clone());
+        rows.push(vec![span(notes), other, t.clone()]);
+    }
+    b.push(Block::Table(
+        vec!["Note".into(), "808".into(), "909".into()],
+        rows,
+    ));
     b.push(Block::Heading(2, "Notes: switches (both modes)".into()));
-    let rows = (0..=127u8)
-        .filter(|&n| n >= 64 || note_text(n, KeyMode::Synth).is_some())
+    let rows = (64..=127u8)
         .filter_map(|n| note_text(n, KeyMode::Patterns).map(|t| vec![n.to_string(), t]))
         .collect();
     b.push(Block::Table(vec!["Note".into(), "Function".into()], rows));

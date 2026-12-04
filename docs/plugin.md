@@ -812,13 +812,13 @@ the Standard Mapping: in Reaper the FX window's Param button > Learn (move the c
 pick the parameter). Play/Stop and the mode are no parameters (task-217): in pattern mode the
 host's transport starts and stops orb, and stopping from MIDI is the host's stop.
 
-The Standard Mapping's control actions (the devices' and the
-mixer's knobs and switches, the pattern notes 12..63, the shuffle) are applied to the engine at
-the message's frame, like a host note: they do not change the parameters, and the last write
-wins. Its transport actions (Play, Stop, Record, the locates) are dropped: the transport is the
-host's. The preview ignores the mapping altogether. Its view actions (bank, focus, instrument, keyboard
-mode) are dropped too until the editor (task-201) shows them. Its toggle state follows the
-snapshot after every block.
+The Standard Mapping's control actions (the devices' and the mixer's knobs and switches, the
+pattern notes 12..63, the shuffle) are applied to the engine at the message's frame, like a host
+note: they do not change the parameters, and the last write wins. Its transport actions (Play,
+Stop, Record, the locates) are dropped: the transport is the host's. The preview ignores the
+mapping altogether. Its view actions (bank, focus, instrument, keyboard mode, and Program
+Synth's step programming, task-189) are dropped too until the editor (task-201) shows them. Its
+toggle state follows the snapshot after every block.
 
 **LEDs.** `Snapshot::host_sync` is set while a block followed the host's position (pattern mode,
 no preview, the host playing): the Sync LED. `Snapshot::midi_in` counts every MIDI message the

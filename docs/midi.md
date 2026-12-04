@@ -86,8 +86,10 @@ the defaults of the three shifted fields are [G]. On the test machine the MIDI s
   (`docs/plugin.md` section 8) feeds it only when its own Standard Mapping setting is on (off by
   default) and sets the channel to 16 by default, since channels 1..4 are the plugin's device
   channels (303-1, 303-2, 808, 909).
-- **Not mapped yet.** The Program Synth notes (step programming;
-  `docs/standard_midi_mapping.md` section 7): task-189.
+- **Program Synth notes** (step programming; `docs/standard_midi_mapping.md` section 7,
+  task-189): panel actions (`Action::Synth`, `Action::DrumStep`, `Action::Instrument`,
+  `Action::Flam`) for the section the layer's focus names; the standalone app applies them to
+  its panel (section 6.2), the plugin drops them (`docs/plugin.md` section 8).
 - **Differences from the original**: `docs/standard_midi_mapping.md` section 10.
 
 ## 4. Live play: notes that sound a device (task-183)
@@ -509,7 +511,13 @@ Read in a read-only headless copy of `Rebirth.exe.i64` (2026-12-04):
   The view actions go to the panel: the shown bank, the focus, the drum machines' selected
   instrument. The transport notes (Play, Stop, Record, locate) act, unlike the plugin's, whose
   transport is the host's. A change of the song (a knob, a switch, a pattern) marks the song
-  modified, as a mouse change. The Program Synth notes (step programming) are task-189's.
+  modified, as a mouse change. **Program Synth** (task-189, `docs/standard_midi_mapping.md`
+  section 7): the layer takes the panel's focus each frame (`StandardMapping::set_focus`); a
+  303 note presses the panel's button (`Panel::midi_button`: a mouse down, the button shown
+  pressed until the note-off, as a computer key holds it, `App::key_held`), a drum step note
+  toggles the step of the panel's selected instrument (`Panel::toggle_drum_step`: the
+  original's `v = (c == 0)`, no hi-hat clear), note 40 presses the 909's Flam button; their
+  edits go to the engine as the mouse's do and mark the song modified.
 - **The MIDI LED** lights green for 300 ms after any message of an open input (any channel,
   also one that maps to nothing), as 6.1: `orb_player::midi_in::led_lit` and `Panel::midi_until`
   (the panel asks for the repaint that turns it off). The classic skin draws 12041's frame 1 from
