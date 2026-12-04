@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@agent-complex'
 created_date: '2026-12-04T11:03:00Z'
-updated_date: '2026-12-04T13:16:00Z'
+updated_date: '2026-12-04T18:49:00Z'
 labels:
   - ui
   - player
@@ -107,6 +107,8 @@ The user's check (2026-12-04, through the supervisor): 'MIDI test works if Selec
 Review round 2 (the reviewer's first pass on 3f141fc, send back): (1) crates/orb-ui/src/main.rs:12 was 108 columns: the developer options line wrapped by hand, lines 31-33 tidied; no changed .rs line is over 100 columns now (awk check); docs/building.md's developer option table got --midi and --midi-map. (2) Criterion 3 reworded: an open error warns; midir reports no error while an input is open, so a device failing while open is seen when it leaves the device list and handled as a disappeared device (no polling workaround). (3) Criterion 5 reworded to 'a virtual port (the Rust midi_source example, or sendmidi)'. The commands used, from the worktree root: cargo build --release -p orb-ui -p orb-player --examples --bins; target/release/examples/midi_source & (the virtual source 'OpenRB-338 Test', CC 25, 808 pattern notes 43..50, note 75 each fourth second, channel 1 or the argument); ORB_UI_CONFIG=<scratch>/manual.toml target/release/OpenRB-338 --midi --size 624x510 --screenshot <scratch>/midi_window.png; and cargo test -p orb-player --test midi_virtual -- --ignored. The user ran the check with cargo run --release -p orb-player --example midi_source. (4) Criterion 6 reworded: Windows checked with clippy via cargo xwin; Linux is checked by the CI run after the push, whose result the supervisor appends here. (5) The commit body names both user checks of 2026-12-04. (6) New test the_page_has_no_fallback_rows (crates/orb-ui/tests/midi_help.rs): no '?', no '{', no Debug names (DeviceParam, MixerChannel, MixerGlobal, Timed, 'global ', Tb303, Tr808, Tr909, KeyMode() and no empty cell anywhere on the page, every CC row named: the fallbacks of device_name, cc_control and note_text are unreachable with the current mapping.
 
 Round 2 checks: cargo test --workspace 1418 passed, 0 failed, 9 ignored; clippy all targets clean; wasm32 clippy of orb-web clean; nightly fmt clean.
+
+CI after the push (supervisor, 2026-12-04): ci.yml run 47392982135 on main 3c5f82b: clippy and test (ubuntu-latest) success, orb without audio libraries (ubuntu-latest) success, plugin validators (ubuntu-22.04) success. Linux builds and tests midir's ALSA back end.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
