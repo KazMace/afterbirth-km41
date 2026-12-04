@@ -1,10 +1,11 @@
 ---
 id: TASK-367
 title: Provide the IDA database of ReBirth 1.5's executable
-status: To Do
+status: Done
 assignee:
   - '@pingw33n'
 created_date: '2026-12-03T12:02:00Z'
+updated_date: '2026-12-04T08:25:00Z'
 labels:
   - re
 dependencies: []
@@ -23,5 +24,17 @@ What: the user provides an analyzed IDA database of the ReBirth 1.5 executable, 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The ReBirth 1.5 IDA database is in the local ida/ folder and its path is recorded in this task
+- [x] #1 The ReBirth 1.5 IDA database is in the local ida/ folder and its path is recorded in this task
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+The user provided the database on 2026-12-04 at ~/rebirth_1.5/ReBirth_1.5.exe.i64 (with ReBirth_1.5.exe next to it), outside the repository instead of ida/. Agents open a read-only copy and never save it.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Provided by the user on 2026-12-04: ~/rebirth_1.5/ReBirth_1.5.exe.i64 and ReBirth_1.5.exe.
+<!-- SECTION:FINAL_SUMMARY:END -->

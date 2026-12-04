@@ -5,6 +5,7 @@ status: To Do
 assignee:
   - '@agent-complex'
 created_date: '2026-12-03T12:02:00Z'
+updated_date: '2026-12-04T08:25:00Z'
 labels:
   - ui
   - re
@@ -49,4 +50,17 @@ What to do:
 - [ ] #4 2.0 mods and the modern skin are unchanged
 - [ ] #5 The user checks it with their 1.x mods
 - [ ] #6 cargo test --workspace, clippy and nightly fmt pass
+- [ ] #7 "(1.x) Standard ReBirth.rbm" is built by an orb command from the 1.5 exe (byte-for-byte reproducible), recrypted, written to ~/rb-mods/mods/ and listed in tests/refs/thirdparty_mods.json
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added on 2026-12-04, when the user started the task:
+- The ReBirth 1.5 database is ~/rebirth_1.5/ReBirth_1.5.exe.i64, with ReBirth_1.5.exe next to it, outside the repository. Open a copy read-only and never save it. No test may need the 1.5 exe: the CD image (ORB_CD_ISO) has only 2.01.
+- Deliver "(1.x) Standard ReBirth.rbm": ReBirth 1.5's own standard look as a 1.x mod. It holds the 1.5 exe's panel graphics and those of its drum samples that differ from Standard.rbm (assets/Standard.rbm, the 2.01 kit), in the form the user's 1.x mods have.
+  - Build it with an orb command from the 1.5 exe, like `orb mod pack-standard`, reproducible byte for byte.
+  - Recrypt it as orb loads mods, and write it to ~/rb-mods/mods/. That is the only file the task writes there: never change, delete or commit anything else in ~/rb-mods.
+  - Add it to tests/refs/thirdparty_mods.json, as the mods without an original are (task-311).
+- The user reviews the result in the app.
+<!-- SECTION:NOTES:END -->
