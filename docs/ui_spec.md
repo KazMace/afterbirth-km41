@@ -2991,14 +2991,11 @@ shows above and below it, and the backdrop lays the shadows around the 395-unit 
 (`backdrop::paint` takes the skin's height). Two panels of two sizes crossfade as whole views
 (`paint_whole` in `app.rs`): the old view, its desk, shadows and panel, is drawn opaque and the
 new one over it at the fade's alpha, so the desk around the smaller panel fades with it and
-nothing pops at either end. This holds for View > Modern to Classic and back with a 1.x mod and
-for a mod change in Classic between a 1.x and a 2.0 mod (the same 0.5-second smoothstep fade).
-A mod change during a mod change's fade starts from the picture on screen: back to the old mod,
-the current view goes under and the old one over it from 1 - a; to a third mod, the fade starts
-from the more visible of the two views.
-Two panels of one size fade as before: the modern panel, then the classic image over it; a mod
-change between two 2.0 mods (or two 1.x mods) changes the panel at once. A plugin's editor has
-no classic skin.
+nothing pops at either end. This holds for View > Modern to Classic and back with a 1.x mod. A mod
+change is never faded: in Classic, between a 1.x and a 2.0 mod (task-376; task-368's review
+round had added a fade for it) or between two 2.0 mods, the panel changes at once.
+Two panels of one size fade as before: the modern panel, then the classic image over it. A plugin's
+editor has no classic skin.
 
 ### 27.5 A bitmap of another size: 1.x draws it 1:1 [C]
 

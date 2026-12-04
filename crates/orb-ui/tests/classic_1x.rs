@@ -345,61 +345,18 @@ fn a_1x_fade_fades_the_whole_window() {
             break;
         }
     }
-    // in Classic, a mod change between a 2.0 and a 1.x mod fades the whole window both ways
+    // in Classic, a mod change between a 2.0 and a 1.x mod switches at once, as between two
+    // 2.0 mods: no fade, the new panel from the next frame (task-376)
     for (kit, h) in [
         (Kit::Mod(repacked(dir.path(), "(1.x) Test")), 395.0),
         (Kit::Standard, 510.0),
+        (Kit::Mod(repacked(dir.path(), "(1.x) Test")), 395.0),
+        (Kit::Mod(repacked(dir.path(), "Test")), 510.0),
     ] {
         app.doc.kit = kit;
-        let mut seen = 0;
-        let mut last = 0.0;
-        for _ in 0..200 {
-            let faded = frame(&mut app);
-            assert_eq!(app.skin().layout().size.y, h);
-            match app.kit_fading() {
-                Some(a) => {
-                    assert!(app.fade_whole_views());
-                    assert!(a >= last);
-                    last = a;
-                    if a > 0.05 && a < 0.95 {
-                        assert!(faded > 0, "the new view's desk fades at {a}");
-                        seen += 1;
-                    }
-                }
-                None => break,
-            }
-        }
-        assert!(seen > 3, "{h}");
+        frame(&mut app);
+        assert_eq!(app.skin().layout().size.y, h);
+        assert_eq!(app.fading(), None);
         assert!(!app.fade_whole_views());
     }
-    // a change back during a mod change's fade starts from the picture on screen: the view
-    // that was over at `a` is now under, the one that was under is over at 1 - a, and it rises
-    app.doc.kit = Kit::Mod(repacked(dir.path(), "(1.x) Test"));
-    let mut a = 0.0;
-    while a < 0.3 {
-        frame(&mut app);
-        a = app.kit_fading().expect("fading");
-    }
-    app.doc.kit = Kit::Standard;
-    frame(&mut app);
-    let b = app.kit_fading().expect("fading");
-    assert!((b - (1.0 - a)).abs() < 0.05, "{b} after {a}");
-    assert_eq!(app.skin().layout().size.y, 510.0);
-    let mut last = b;
-    for _ in 0..200 {
-        frame(&mut app);
-        match app.kit_fading() {
-            Some(x) => {
-                assert!(x >= last);
-                last = x;
-            }
-            None => break,
-        }
-    }
-    assert_eq!(app.kit_fading(), None);
-    // between two 2.0 mods the panel changes at once, as before
-    app.doc.kit = Kit::Mod(repacked(dir.path(), "Test"));
-    frame(&mut app);
-    assert_eq!(app.kit_fading(), None);
-    assert!(!app.fade_whole_views());
 }
