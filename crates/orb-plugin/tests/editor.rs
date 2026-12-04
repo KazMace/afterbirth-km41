@@ -955,13 +955,20 @@ fn the_leds_follow_the_snapshot_flags() {
     }]);
     h.frame(vec![]);
     assert_eq!(h.app.plugin_leds().map(|l| l.1), Some(true), "MIDI lit");
-    for _ in 0..10 {
+    // the original's 300 ms (docs/midi.md 6.1); a frame is 16 ms of the harness's time
+    for _ in 0..18 {
         h.frame(vec![]);
     }
     assert_eq!(
         h.app.plugin_leds().map(|l| l.1),
+        Some(true),
+        "MIDI lit at 288 ms"
+    );
+    h.frame(vec![]);
+    assert_eq!(
+        h.app.plugin_leds().map(|l| l.1),
         Some(false),
-        "MIDI out again"
+        "MIDI out again at 304 ms"
     );
     // the preview (task-217): Sync and Bar dark while the host plays; the MIDI LED still
     // blinks on input, which the preview ignores

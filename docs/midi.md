@@ -516,8 +516,8 @@ Read in a read-only headless copy of `Rebirth.exe.i64` (2026-12-04):
   its table's row (`transport.midi_led`, kind `led`, in `classic.tsv` and `classic_1x.tsv`), the
   modern skin the part `led_transport_on` over its dark LED (the plugin's lit part). One
   difference: the original's `now > last` leaves the LED dark within the millisecond of the
-  message; orb lights it at once. The plugin's MIDI LED stays at its own 100 ms (`docs/plugin.md`,
-  the editor; task-375 proposes the original's 300 ms there).
+  message; orb lights it at once. The plugin's MIDI LED lights for 300 ms too, as the
+  standalone's (`docs/plugin.md`, the editor).
 - **The crate.** midir 0.11 (task-373's choice): the one maintained cross-platform input crate
   with CoreMIDI, WinMM and ALSA in one API, hot-plug by listing again, no system library beyond
   the ALSA one cpal already links on Linux, and the `windows` and `alsa` crates' versions the

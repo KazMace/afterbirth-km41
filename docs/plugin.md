@@ -1487,9 +1487,10 @@ are pixel-identical):
   them, task-239). VST® is a registered trademark of Steinberg Media Technologies GmbH. The editor
   knows its format from the wrapper in use: nice-plug's `GuiContext::plugin_api()` is `Vst3`
   (`Embed::format`, `EditorEmbed::format`); the stand-in host of `editor_preview` reports `Vst3`.
-- The Sync LED is lit while the snapshot's `host_sync` is; the MIDI LED for 0.1 s after the
-  snapshot's `midi_in` count changes (art part `led_transport_on`), in the preview too. The editor redraws at least
-  every 50 ms while open so that the LEDs follow.
+- The Sync LED is lit while the snapshot's `host_sync` is; the MIDI LED for 300 ms after the
+  snapshot's `midi_in` count changes (the original's time, docs/midi.md section 6.1; the
+  standalone app's `orb_player::midi_in::LED_TIME`; art part `led_transport_on`), in the preview
+  too. The editor redraws at least every 50 ms while open so that the LEDs follow.
 - File has New, Open and Info (no Save, Save As, Export); nothing asks to save (the song lives
   in the host's project). File > Open loads the file into the plugin (`OrbParams::load_song`),
   sets the song's control values as host parameters; File > Open and File > New keep the
