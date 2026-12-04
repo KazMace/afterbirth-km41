@@ -1295,7 +1295,11 @@ fn every_thirdparty_mod_composes() {
         assert_eq!(b.error, None, "{}", m.display());
         assert_eq!(b.scale(), 1, "{}", m.display());
         let img = skin.compose_panel(&p, 0.0);
-        assert_eq!(img.size, [W * b.scale(), bitmaps::H * b.scale()]);
+        // a mod named "(1.x) ..." is drawn with ReBirth 1.x's panel, 624 x 395 (task-368)
+        let one = b.name.as_deref().is_some_and(orb_ui::skin::classic::is_1x);
+        assert_eq!(skin.is_1x(), one, "{}", m.display());
+        let h = if one { 395 } else { bitmaps::H };
+        assert_eq!(img.size, [W * b.scale(), h * b.scale()]);
         if !b.fallbacks.is_empty() {
             eprintln!("{}: {} built-in bitmaps", m.display(), b.fallbacks.len());
         }

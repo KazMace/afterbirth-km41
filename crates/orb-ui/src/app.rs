@@ -252,6 +252,15 @@ pub struct App {
     /// of the last frame (1 with the classic skin alone, 0 with the modern one alone).
     fade: Option<crate::skin::fade::Fade>,
     overlay_alpha: f32,
+    /// Whether the last frame's crossfade drew each skin's whole view, desk included (panels
+    /// of two sizes, task-368).
+    fade_whole_views: bool,
+    /// The crossfade from the classic skin of the kit before to the kit's own in progress, when
+    /// the two panels differ in size (a 1.x and a 2.0 mod, task-368): the old kit and skin, drawn
+    /// opaque under the new one, and the new one's fade.
+    kit_fade: Option<KitFade>,
+    /// The new mod's alpha of the last frame while `kit_fade` runs.
+    kit_alpha: Option<f32>,
     /// The size of the splash picture the last frame gave the skins (for tests).
     splash_in_frame: Option<[usize; 2]>,
     shot: Option<Shot>,
@@ -366,6 +375,9 @@ impl App {
             skin: crate::skin::svg::modern(),
             fade: None,
             overlay_alpha: 0.0,
+            fade_whole_views: false,
+            kit_fade: None,
+            kit_alpha: None,
             splash_in_frame: None,
             shot,
             frame_stats: FrameStats::from_env(),
@@ -422,6 +434,10 @@ impl App {
             self.skin = crate::skin::svg::modern();
         }
         self.apply_theme();
+        if changed {
+            // a theme fade takes over from a mod change's
+            self.kit_fade = None;
+        }
         if changed && self.classic.is_some() {
             let to = f32::from(theme == crate::settings::Theme::Classic);
             self.fade = Some(crate::skin::fade::Fade::new(self.overlay_alpha, to));
@@ -438,6 +454,19 @@ impl App {
     /// The size in pixels of the picture the last frame's skins got (task-309).
     pub fn splash_in_frame_size(&self) -> Option<[usize; 2]> {
         self.splash_in_frame
+    }
+
+    /// Whether the last frame's crossfade faded the two skins' whole views, each with its
+    /// desk, as it does for panels of two sizes (ReBirth 1.x's classic panel, task-368); false
+    /// for two panels of one size, whose desks are the same.
+    pub fn fade_whole_views(&self) -> bool {
+        self.fade_whole_views
+    }
+
+    /// The alpha of the new mod's classic view in the last frame while a mod change between
+    /// panels of two sizes crossfades (task-368).
+    pub fn kit_fading(&self) -> Option<f32> {
+        self.kit_alpha
     }
 
     /// The classic overlay's alpha of the last frame while a crossfade runs (task-268).
@@ -480,6 +509,33 @@ impl App {
             ));
         }
         self.skin = skin.clone();
+        // a mod change between panels of two sizes crossfades the whole window (task-368);
+        // between panels of one size the panel changes at once, as before
+        let full = || crate::skin::fade::Fade::new(0.0, 1.0);
+        self.kit_fade = match (self.classic.take(), self.kit_fade.take()) {
+            // a change during a mod change's fade starts from what is on screen: the old view
+            // opaque and the current one over it at `a`
+            (Some((cur_kit, cur)), Some((old_kit, old, _))) if self.fade.is_none() => {
+                let a = self.kit_alpha.unwrap_or(0.0);
+                if old_kit == kit {
+                    // back to the old mod: the current view under it, the old one over it at
+                    // 1 - a, the very picture of this frame
+                    Some((cur_kit, cur, crate::skin::fade::Fade::new(1.0 - a, 1.0)))
+                } else if a >= 0.5 {
+                    // a third mod: from the more visible of the two views
+                    Some((cur_kit, cur, full()))
+                } else {
+                    Some((old_kit, old, full()))
+                }
+            }
+            (Some((cur_kit, cur)), None)
+                if self.fade.is_none() && cur.layout().size != skin.layout().size =>
+            {
+                Some((cur_kit, cur, full()))
+            }
+            _ => None,
+        };
+        self.kit_alpha = None;
         self.classic = Some((kit, skin));
     }
 
@@ -1579,6 +1635,22 @@ impl ResizeTrack {
     }
 }
 
+/// A mod change's crossfade (`App::kit_fade`): the old kit, its classic skin and the fade.
+type KitFade = (
+    orb_cli::mods::Kit,
+    Arc<crate::skin::classic::ClassicSkin>,
+    crate::skin::fade::Fade,
+);
+
+/// Paints `skin`'s whole view over the window `avail` at `alpha`: the desk, the shadows and the
+/// panel at `view` (a crossfade between panels of two sizes, task-368).
+fn paint_whole(ui: &mut Ui, avail: Rect, view: &View, skin: &dyn Skin, f: &Frame, alpha: f32) {
+    let mut over = ui.new_child(egui::UiBuilder::new().max_rect(avail));
+    over.multiply_opacity(alpha.clamp(0.0, 1.0));
+    crate::backdrop::paint(&over, avail, view, skin.layout().size);
+    skin.paint(&mut over, view, f);
+}
+
 /// The id under which `App::show` keeps the egui time a resize counts as going on until.
 fn resize_id() -> egui::Id {
     egui::Id::unique("orb-ui resize until")
@@ -1812,8 +1884,13 @@ impl App {
         };
         self.splash_in_frame = splash.as_ref().map(|t| t.size());
         // the crossfade's alpha of this frame and the classic skin it fades (task-268)
+        let mut whole_views = false;
         let fading = match (self.fade.as_mut(), self.classic.as_ref()) {
             (Some(fade), Some((_, classic))) => Some((fade.alpha(now), classic.clone())),
+            _ => None,
+        };
+        let kit_fading = match (&mut self.kit_fade, fading.is_none()) {
+            (Some((_, old, fade)), true) => Some((fade.alpha(now), old.clone())),
             _ => None,
         };
         {
@@ -1834,13 +1911,38 @@ impl App {
                 // Both are live; the desk and the shadows above are the target skin's.
                 let modern = crate::skin::svg::modern();
                 let mview = View::fit_size(area, ppp, modern.layout().size);
-                modern.paint(ui, &mview, &frame);
                 let cview = View::fit_size(area, ppp, classic.layout().size);
-                classic.paint_over(ui, &cview, &frame, *alpha);
+                if classic.layout().size == modern.layout().size {
+                    modern.paint(ui, &mview, &frame);
+                    classic.paint_over(ui, &cview, &frame, *alpha);
+                } else {
+                    // Panels of two sizes (ReBirth 1.x's classic panel, task-368): each view
+                    // is the whole window, its desk, shadows and panel. The modern view is
+                    // drawn opaque and the classic one over it at the fade's alpha, so the
+                    // desk around the smaller panel fades too and nothing pops.
+                    paint_whole(ui, avail, &mview, &*modern, &frame, 1.0);
+                    paint_whole(ui, avail, &cview, &**classic, &frame, *alpha);
+                    whole_views = true;
+                }
+                ui.ctx().request_repaint();
+            } else if let Some((alpha, old)) = &kit_fading {
+                // a mod change between a 1.x and a 2.0 mod in Classic (task-368): the old
+                // mod's whole view, then the new one's over it at the fade's alpha
+                let oview = View::fit_size(area, ppp, old.layout().size);
+                paint_whole(ui, avail, &oview, &**old, &frame, 1.0);
+                paint_whole(ui, avail, &view, &*skin, &frame, *alpha);
+                whole_views = true;
                 ui.ctx().request_repaint();
             } else {
                 skin.paint(ui, &view, &frame);
             }
+        }
+        self.fade_whole_views = whole_views;
+        self.kit_alpha = kit_fading.as_ref().map(|(a, _)| *a);
+        if self.kit_fade.as_ref().is_some_and(|(_, _, f)| f.done(now)) {
+            self.kit_fade = None;
+            self.kit_alpha = None;
+            self.fade_whole_views = false;
         }
         self.overlay_alpha = match &fading {
             Some((alpha, _)) => *alpha,
@@ -1848,6 +1950,7 @@ impl App {
         };
         if self.fade.is_some_and(|f| f.done(now)) {
             let to = self.fade.take().map_or(0.0, |f| f.to);
+            self.fade_whole_views = false;
             if to == 0.0 {
                 self.classic = None;
             }

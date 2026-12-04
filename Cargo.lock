@@ -3479,6 +3479,7 @@ dependencies = [
  "claxon",
  "ctrlc",
  "flacenc",
+ "image",
  "orb-engine",
  "orb-testkit",
  "rbm",

@@ -2376,7 +2376,8 @@ and a shipped song at 900x700) are pixel-identical to the build before task-266.
 **A skin** (`crates/orb-ui/src/skin/mod.rs`, the trait `Skin`) gives:
 - its **layout** (`skin::Layout`), all in the skin's own units:
   - the panel's **size**; its aspect is the original's 624:510 (every skin keeps it, so the
-    window and the desk are the same for all);
+    window and the desk are the same for all), except ReBirth 1.x's classic panel, 624:395,
+    which the window centers with the desk above and below (section 27);
   - the **controls**: the id (the same ids for every skin, so the panel model, the keys and the
     status line are shared), the kind (section 2's classes), the rectangle, and the kind's
     geometry where it varies: a knob's drag `span`, a fader's track (the rectangle's height)
@@ -2853,3 +2854,156 @@ the keyboard are the standalone app's. What differs:
 - **A crash** shows the page's error box with the message and a Reload button, and logs the
   message and the stack to the browser's console; there is no crash log file.
 - The title of the browser tab is `<song> - OpenRB-338` (`<song>* - OpenRB-338` when modified), not the native window's title (task-326).
+
+## 27. ReBirth 1.x's panel in the classic skin (task-368)
+
+The classic skin draws a mod whose INFO name starts with `(1.x)` (the user's 1.x mods, docs/rbm.md
+17.2) with ReBirth 1.x's panel instead of 2.0's: `skin::classic::is_1x`, `ClassicSkin::of_kit`,
+the table `assets/ui/classic_1x.tsv`. Every other kit, and the modern skin, are unchanged.
+
+### 27.1 The layout, from ReBirth 1.5's exe [C unless marked]
+
+Read in the user's IDA database of ReBirth 1.5's `ReBirth.exe` (docs/rbm.md 17.1), which keeps
+its RTTI class names. A parent view places each child in its layout method with `sub_425540(x,
+y, w, h)` on the child at `this + offset` (the argument order checked in the pushes); the
+constructors give each child's bitmap id and frame count. The user's screenshot of ReBirth 1.x
+(`ida/ref/rebirth-1x-panel.png`, outside git, about 2x) agrees with the panel composed from
+`(1.x) AabArpRb` everywhere (overlaid, mean |difference| 5 to 13 per section on that lossy
+capture, no element out of place; the differences are the song's state).
+
+**The panel** (`REBIRTH`, layout `sub_40A0B0`) is **624 x 395**: three rows, no 909.
+
+| View | Place (x, y, w, h) | 2.0 |
+|---|---|---|
+| wood (12062) | (0, 0, 16, 395), (608, 0, 16, 395) | 510 high |
+| transport (12057) | (16, 0, 592, 50) | same |
+| pattern sections (12058), focus bars (12068) | (16, 50 + 115r, 70, 115), (86, 50 + 115r, 4, 115), r = 0..2 | four rows |
+| 303s (12500), 808 (12520) | (90, 50 / 165, 366, 115), (90, 280, 366, 115) | same; no 909 |
+| mixer channels (12060) | (456, 50 + 115c, 70, 115), c = 0..2 | four |
+| master (12061) | (526, 50, 82, 83) | 98 high |
+| PCF (12064) | (526, 133, 82, 104) | (526, 148, 82, 111) |
+| delay (12063) | (526, 237, 82, 93) | y 259 |
+| dist (12065) | (526, 330, 82, 65) | y 352; then the compressor |
+
+The effects column is MASTER, PCF, DELAY, DIST, top to bottom.
+
+**The sections**, each place relative to its section, then in panel pixels:
+- **Transport** (`TRANSPORT_VIEW`, ctor `sub_409080`, layout `sub_409880`): the MIDI LED (12041,
+  3 frames) at (3, 10) and the Sync LED at (3, 31): panel (19, 10) and (19, 31) (2.0: (90, 2) and
+  (55, 2)); which is MIDI and which Sync is the screenshot's labels [C: screenshot]. Tempo
+  (44, 27, 27, 16) with its arrows at (73, 26) and (73, 35), the mode switch 12016 (161, 2, 26,
+  19), Loop 12551 (315, 2, 18, 22), Play .. Record 12559 .. 12563 (96 + 32i, 21, 33, 25), Bar
+  (271, 27), loop start (329, 27), loop length (372, 27): 2.0's places. **No shuffle knob.**
+- **Pattern section** (`PATTERN_VIEW`, ctor `sub_407BF0`, layout `sub_407F60`): grid 12554 (1, 19,
+  68, 40), banks 12555 (1, 58, 68, 30), the on/off button 12556 (4, 4, 13, 14), as 2.0; the steps
+  display (36, 94, 19, 16) and its arrows (56, 93) and (56, 102), one pixel higher than 2.0's
+  (panel (52, 144 + 115r)). **No shuffle button.**
+- **303** (`TB303_VIEW`, layout `sub_402890`): every place equals 2.0's.
+- **808** (`TR808N_VIEW`, ctor `sub_41BAA0`, layout `sub_41C610`): every knob, switch and the
+  selector 12525 (306, 41, 29, 30; 12 frames, span 40) as 2.0's; the steps' LEDs from (16, 91),
+  16 px apart (`sub_41CA40`, `sub_41C930`). The mouse (`sub_41CE60`): a step is `(x - 16) / 16`
+  for y from 91 to the section's bottom (`sub_41CC00`: 24 px, 2.0's 17), the legend and the upper
+  labels as 2.0's (`sub_41CC50`, `sub_41C950`).
+- **Mixer channel** (`MIXER_INPUT_VIEW`, ctor `sub_407250`, layout `sub_407610`): mute 12550 (3,
+  4), meter 12558 (51, 4), pan (10, 25), level fader 12032 / 12031 (10, 59, w, 54), as 2.0; the
+  DIST and PCF switches 12040 at (42, 25) and (42, 44), the delay send at (42, 78) (2.0: 19, 37
+  and 79). **No COMP switch.**
+- **Master** (`MASTER_VIEW`, ctor `sub_4080E0`, layout `sub_408350`): meters 12557 (16, 24, 15, 56)
+  and (50, 24), the fader (33, 25, 15, 54), as 2.0. **No COMP switch.**
+- **PCF** (`PCF_VIEW`, ctor `sub_4126A0`, its children place themselves through `sub_428D70` /
+  `sub_428DA0`): the on button `ON_BUTTON` (3, 2, 16, 16), the meter `PCF_PEAK_METER` (64, 2, 13,
+  16), the pattern display `LED_NUMBER_VIEW` at (10, 21) (layout `sub_429180`: digits at (0, 1),
+  9 per digit, the arrows at (9n + 1, 0) and (9n + 1, 9)), the mode `P_SWITCH` (49, 21, 9, h),
+  the four faders `P_SLIDER` (`sub_412210`, 12030 / 12031) at (4 + 19i, 51) **16 x 43** (2.0's
+  are 15 x 45): the travel is 43 - 11 = 32 [G: the slider's drag of 1.5 was not read; 2.0's rule
+  `k = 10000 / travel` is kept].
+- **Delay** (`DELAY_VIEW`, ctor `sub_408480`, layout `sub_4088C0`): every child at 2.0's offset
+  (on (3, 3), meter (64, 3), steps (9, 23), arrows (29, 22 / 31), the triplet switch 12017 (49, 22),
+  PAN (12, 58), F.BACK (53, 58)); the section is 22 px higher.
+- **Dist** (`DIST_VIEW`, ctor `sub_408C60`, layout `sub_408ED0`): on (3, 3), meter (64, 3), and
+  **one knob, AMOUNT**, at (31, 27) (panel (557, 357)). **No SHAPE.**
+
+**Obfuscated arguments.** A few layout arguments are computed from globals that are zero in the
+file and set at run time (copy protection): the pattern on/off button's x (`dword_46C50C`,
+0x407FC2), the mixer fader's width (0x4076C6 ..), the 808's BD level and decay x (`dword_46BD24`,
+`sub_41C610`), the 303's Slide x (`dword_46C2F4`, `sub_402890`), the dist meter's x
+(`dword_49E588`, 0x408F19) and the PCF mode switch's height (`dword_49DC30`, `sub_412310`). Each
+is taken as 2.0's value (4, 15, 36, 299, 64, 18), not read from 1.5 [G: 2.0's values, checked
+against the user's 1.x screenshot by the overlay, where nothing is out of place].
+
+**Not drawn.** 12553 (836 x 58) has no reference in the code. The logo keeps 2.0's click area
+(the startup sound) [G: 1.5's own handling not traced].
+
+### 27.2 The bitmaps
+
+A 1.x mod's bitmaps are drawn as they are, unscaled (27.5): the 1.x mods of the user's
+collection were reconverted from their `.exe`s at the exe's own sizes (docs/rbm.md 17.3; an
+earlier conversion had stretched eight of them to 2.0's sizes). A bitmap a 1.x mod lacks falls
+back to the built-in (2.0) one, as for any mod. `bitmaps::compose_sized` draws the panel at
+624N x 395N.
+
+### 27.3 What 1.x lacks (decision pending: task-370)
+
+The 909, the compressor (the effects section, the mixer's and the master's COMP switches), the
+shuffle (the transport knob and the pattern buttons), the distortion's SHAPE and the fourth row
+are not in the table, so they are not drawn and take no clicks. As implemented for the user's
+review (option A of task-370): they keep playing from the song; their keyboard shortcuts work
+(section 22: a control a skin lacks keeps its keys); the Edit menu's 909 pattern editor still
+opens; View > Modern or a 2.0 mod shows them. Saving keeps them.
+
+### 27.4 The window
+
+The panel keeps its own aspect, 624:395: `View::fit_size` centers it in the window, the desk
+shows above and below it, and the backdrop lays the shadows around the 395-unit panel
+(`backdrop::paint` takes the skin's height). Two panels of two sizes crossfade as whole views
+(`paint_whole` in `app.rs`): the old view, its desk, shadows and panel, is drawn opaque and the
+new one over it at the fade's alpha, so the desk around the smaller panel fades with it and
+nothing pops at either end. This holds for View > Modern to Classic and back with a 1.x mod and
+for a mod change in Classic between a 1.x and a 2.0 mod (the same 0.5-second smoothstep fade).
+A mod change during a mod change's fade starts from the picture on screen: back to the old mod,
+the current view goes under and the old one over it from 1 - a; to a third mod, the fade starts
+from the more visible of the two views.
+Two panels of one size fade as before: the modern panel, then the classic image over it; a mod
+change between two 2.0 mods (or two 1.x mods) changes the panel at once. A plugin's editor has
+no classic skin.
+
+### 27.5 A bitmap of another size: 1.x draws it 1:1 [C]
+
+ReBirth 1.5 never scales a bitmap. It imports no `StretchBlt`; its one `StretchDIBits` (0x430722 in
+`sub_430370`, loading a bitmap into a memory DC) passes the bitmap's own width and height as both
+the source and the destination size; every draw is a `BitBlt` (`sub_430A30`, 0x430A6B) of a
+rectangle of that memory DC. What is drawn depends on the view's class:
+- **pictures** (the backgrounds, the fader tracks; `sub_4295C0` -> `sub_429D00`): the whole bitmap
+  at its own size at the view's corner;
+- **`PICT_BUTTON_VIEW3`** (ctor `sub_4285E0`: the on/off and trigger buttons, the arrows, the
+  transport buttons, the pattern on/off, the effects' on/off; draw `sub_4286D0` -> `sub_429BA0`):
+  2 frames, the cell from the bitmap's width (`(w + 1) / 2`), the frame at its own size: as 2.0;
+- **`PICT_SEQ_CONTROL`** and **`PEAK_METER_VIEW`** (ctor `sub_426E10` / `sub_428770`: the knobs,
+  the 808 selector, the Sync/MIDI LEDs, the meters; draw `sub_426F90`): the frame's cell and size
+  are the constructor's constants, not the bitmap's: frame k at `k * (w + 1)` across
+  (`sub_429780` with the source x `+68 + frame * (+64 + 1)`) or `k * (h + 16)` down
+  (`sub_429C00`, 0x429C1A `add dx, 10h`; a view is vertical when its constructor calls
+  `sub_426F30(1)`, as the master meters do), drawn `w` x `h`;
+- the **two-position switches** (`sub_427A80`, draw `sub_427900`): the cell is the view's width
+  plus one, the view's size drawn; the **displays** (`sub_41B480`, draw `sub_41B590`): digits
+  `pitch` apart, each from `frame * (pitch + 1)` (`sub_429B60`), 9 x 16; the 808's step LEDs
+  (`sub_41CA40`): `sub_429B60(12524, ..., 11, 5, step / 4)`; the pattern grid and bank row
+  (`sub_4289A0` -> `sub_429C50`): frame k at `k * (h + 16)`, `w` x `h`;
+- **`VSLIDER`** (the faders): the track's and the handle's sizes are read from their bitmaps
+  (`sub_427D70`) [G: the handle's travel from them was not followed through].
+
+So a knob strip of another size is cut at the standard cell (a 1705 x 30 12507 keeps cells of
+31), a background or a button is drawn whole at its own size and may overlap its neighbors, and
+nothing is stretched. A rectangle past the bitmap's edge is left as it was [G: what `BitBlt`
+reads outside a memory DC's bitmap was not checked]. orb draws the 1.x table's rows of the
+fixed classes with `fixed=1` (`bitmaps::Op::fixed`: cell `w + 1` or `h + 16`, size `w` x `h`)
+and everything else as the 2.0 skin does, which for pictures and buttons is the same rule.
+ReBirth 2.0's `CBitmapSequence` takes the cell from the bitmap's size instead (section 21), so
+the 2.0 table is unchanged.
+
+Tests: `crates/orb-ui/tests/classic_1x.rs` (the table against 2.0's: only what 1.x lacks is gone
+and only the places above moved; the places read in the exe; a `(1.x)` mod's skin and bitmaps
+unscaled; a 2.0 mod of the same files unchanged; nothing under 2.0's SHAPE knob; the fixed cells
+and which rows have them);
+`classic.rs`'s gated `every_thirdparty_mod_composes` composes the 59 + 1 1.x mods of the user's
+collection at 624 x 395 (395 mods, 2026-12-04).
