@@ -7,6 +7,7 @@ status: To Do
 assignee:
   - '@agent-complex'
 created_date: '2026-12-03T09:37:00Z'
+updated_date: '2026-12-04T10:00:00Z'
 labels:
   - player
   - ui
@@ -54,3 +55,9 @@ Start as a spike: the instrument plus the PCF effect first (both AU kinds, host 
 - [ ] #5 The user checks the instrument and the effects in Logic (play, host sync, multi-out, editors, state)
 - [ ] #6 cargo test --workspace, clippy and nightly fmt pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-04: shelved by the user (Logic needs the latest macOS; GarageBand cannot drive the four channels from separate clips). The work is on the local branch `au`, one commit db215ce on next 7551968: cargo xtask au, clap-wrapper v0.18.0, one .component with five AUs (aumu Rb38, aufx RPcf/RDst/RDly/RCmp, manufacturer OpRb), auval -strict passing, REAPER renders equal to the VST3. That commit also files task-371 (Decide: one .component or five) and task-372 (REAPER flush-to-zero difference on the 909 stem). Open when resumed: review, the user's check in Logic (Multi-timbral, Multi-Output) or GarageBand, task-371.
+<!-- SECTION:NOTES:END -->
