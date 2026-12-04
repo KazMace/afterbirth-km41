@@ -3,10 +3,11 @@ id: TASK-377
 title: >-
   Decide: the plugin's Standard Mapping view actions (Program Synth notes, bank,
   focus, instrument)
-status: To Do
+status: Done
 assignee:
   - '@pingw33n'
 created_date: '2026-12-04T13:36:00Z'
+updated_date: '2026-12-04T15:19:00Z'
 labels:
   - decision
   - player
@@ -39,5 +40,11 @@ Found by task-189 (the Program Synth notes of the Standard Mapping).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The user chooses A, B or C, recorded in the final summary with the date
+- [x] #1 The user chooses A, B or C, recorded in the final summary with the date
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The user decided on 2026-12-04: no changes to the plugin (option A). The plugin keeps dropping the Program Synth step-programming actions; its Standard Mapping stays off with no editor setting.
+<!-- SECTION:FINAL_SUMMARY:END -->
