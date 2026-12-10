@@ -1,3 +1,50 @@
+<div align="center">
+
+# Afterbirth KM41
+
+**The classic two-bass-line, two-drum-machine groove box, on Android phones and tablets.**
+
+<a href="https://github.com/KazMace/afterbirth-km41/releases/latest"><b>Download the Android app (APK)</b></a>
+
+<img src="assets/ui/preview/panel_2x.png" alt="The Afterbirth KM41 panel" width="624">
+
+</div>
+
+Afterbirth KM41 is an Android port of [OpenRB-338](https://github.com/pingw33n/openrb-338) by
+pingw33n, with touch controls and themes by Kaz Mace. It is free, has no ads and asks for no
+permissions.
+
+- **Touch controls:** pinch to zoom from 1x to 4x, drag with two fingers to move around the panel,
+  double-tap the background to see the whole panel again.
+- **Themes:** Classic, Spider, Purple Haze, Acid and Arctic (Options > Theme).
+- **Starts with a song loaded,** so Play makes sound straight away.
+- **Your own songs and mods:** connect the phone to a computer by USB and copy `.rbs` songs and
+  `.rbm` mods into `Android/data/app.afterbirth.km41/files/Songs` and `.../files/Mods`; they then
+  show in the File and Mods menus. The app comes with one song and the built-in kit; pingw33n's [song collection](https://github.com/pingw33n/rb-songs) and
+  [mod collection](https://github.com/pingw33n/rb-mods) have many more.
+
+### Install
+
+1. On the phone, open the [latest release](https://github.com/KazMace/afterbirth-km41/releases/latest)
+   and tap `Afterbirth-KM41.apk`.
+2. Open the downloaded file. Android asks once to allow installs from your browser: allow it.
+3. Tap Install. Needs Android 8.0 or newer on a 64-bit ARM phone or tablet (nearly every phone
+   since 2018).
+
+### Feedback
+
+Found a bug or want a feature? [Open an issue](https://github.com/KazMace/afterbirth-km41/issues).
+If you like the app, a star on this page helps other people find it.
+
+### Licence and credit
+
+GPL-3.0, the same as OpenRB-338: this repository is the complete source of the app
+(`scripts/android-apk.sh` builds the APK). The audio engine, the panel and everything below this
+line are pingw33n's work; the Android port, the touch controls and the themes are the additions
+here.
+
+---
+
 <p align="center">
   <img src="assets/readme/logo.gif" alt="OpenRB-338" width="378">
 </p>
