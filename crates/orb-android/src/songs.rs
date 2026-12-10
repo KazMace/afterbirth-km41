@@ -1,6 +1,22 @@
 //! The songs preloaded on Android: the demo songs of `tests/songs/shipped`, written to the
 //! songs folder at the first start (generated list; one line per file).
+//!
+//! The public build (without the `bundled` feature) carries one song, the original program's
+//! default song on the built-in kit, and no mods: the demo songs are their artists' work and
+//! the mods are their makers'.
 
+/// The public build's song: starts the app with something to play.
+#[cfg(not(feature = "bundled"))]
+pub const SONGS: &[(&str, &[u8])] = &[(
+    "Default Song.rbs",
+    include_bytes!("../../../tests/songs/shipped/ReBirth 1.0 Default Song.rbs"),
+)];
+
+/// The public build has no mods.
+#[cfg(not(feature = "bundled"))]
+pub const MODS: &[(&str, &[u8])] = &[];
+
+#[cfg(feature = "bundled")]
 pub const SONGS: &[(&str, &[u8])] = &[
     (
         "A Taste of Haste.rbs",
@@ -78,7 +94,8 @@ pub const SONGS: &[(&str, &[u8])] = &[
 
 /// The mods the preloaded songs use (MSM2: 4 songs, PBE2: 3, Metallicon: 1), from the
 /// collection at https://github.com/pingw33n/rb-mods, written to the Mods folder at the first
-/// start.
+/// start. The files are not in git (crates/orb-android/mods is ignored).
+#[cfg(feature = "bundled")]
 pub const MODS: &[(&str, &[u8])] = &[
     ("MSM2.rbm", include_bytes!("../mods/MSM2.rbm")),
     ("PBE2.rbm", include_bytes!("../mods/PBE2.rbm")),

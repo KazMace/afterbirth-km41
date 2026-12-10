@@ -6,6 +6,12 @@ license.workspace = true
 publish.workspace = true
 description = "The Android entry point: OpenRB-338's panel in a NativeActivity"
 
+[features]
+# The private build for friends: the demo songs and three mods inside the app, written to the
+# Songs and Mods folders at the first start. The mods (crates/orb-android/mods) are not in git.
+# Without it (the public build) the app carries one song, the default song, and no mods.
+bundled = []
+
 [lib]
 # cdylib: the shared library the NativeActivity loads.
 crate-type = ["cdylib"]

@@ -30,3 +30,6 @@ __pycache__/
 
 # Packages built by scripts/ (task-108)
 /dist/
+
+# The mods of the private Android build (scripts/android-apk.sh --bundled): their makers' work
+/crates/orb-android/mods/

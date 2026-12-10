@@ -17,7 +17,11 @@ use winit::platform::android::activity::AndroidApp;
 mod songs;
 
 /// The preloaded song the app starts on.
+#[cfg(feature = "bundled")]
 const FIRST_SONG: &str = "ReBirth 1.0 Default Song.rbs";
+/// The public build's one song (the same default song under a plain name).
+#[cfg(not(feature = "bundled"))]
+const FIRST_SONG: &str = "Default Song.rbs";
 
 /// Points the desktop code's folders at the app's own storage: Android has no `HOME`. Returns
 /// the folder that stands for the home folder.
