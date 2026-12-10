@@ -8,6 +8,8 @@
 
 <img src="assets/ui/preview/panel_2x.png" alt="The Afterbirth KM41 panel" width="624">
 
+Made by Kaz Mace at <a href="https://harrowtech.ai/"><b>harrowtech.ai</b></a>: apps, websites and automations built to order.
+
 </div>
 
 Afterbirth KM41 is an Android port of [OpenRB-338](https://github.com/pingw33n/openrb-338) by
@@ -35,6 +37,10 @@ permissions.
 
 Found a bug or want a feature? [Open an issue](https://github.com/KazMace/afterbirth-km41/issues).
 If you like the app, a star on this page helps other people find it.
+
+A sentence or two about how you use it helps even more:
+[send a short review through harrowtech.ai](https://harrowtech.ai/#contact) and say how you want to
+be named. Want an app of your own built? That is the same place to ask.
 
 ### Licence and credit
 
