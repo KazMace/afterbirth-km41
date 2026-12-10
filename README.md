@@ -33,6 +33,10 @@ permissions.
 3. Tap Install. Needs Android 8.0 or newer on a 64-bit ARM phone or tablet (nearly every phone
    since 2018).
 
+**First look:** on a phone the app opens zoomed in, so part of the panel is off screen.
+Double-tap the background to see the whole panel, pinch to zoom, and drag with two fingers to
+move around.
+
 ### Feedback
 
 Found a bug or want a feature? [Open an issue](https://github.com/KazMace/afterbirth-km41/issues).
