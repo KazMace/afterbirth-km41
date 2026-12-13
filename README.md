@@ -4,6 +4,8 @@
 
 **The classic two-bass-line, two-drum-machine groove box, on Android phones and tablets.**
 
+ReBirth RB-338 was never on Android before, only on iOS. Now it is.
+
 <a href="https://github.com/KazMace/afterbirth-km41/releases/latest"><b>Download the Android app (APK)</b></a>
 
 <img src="assets/ui/preview/panel_2x.png" alt="The Afterbirth KM41 panel" width="624">
