@@ -20,6 +20,8 @@ permissions.
 
 - **Touch controls:** pinch to zoom from 1x to 4x, drag with two fingers to move around the panel,
   double-tap the background to see the whole panel again.
+- **Pattern length:** the small Steps number to the left of each machine, with an up and a down
+  arrow beside it, sets how many steps the pattern has, from 1 to 16. Pinch to zoom in on it.
 - **Themes:** Classic, Spider, Purple Haze, Acid and Arctic (Options > Theme).
 - **Starts with a song loaded,** so Play makes sound straight away.
 - **Your own songs and mods:** connect the phone to a computer by USB and copy `.rbs` songs and
