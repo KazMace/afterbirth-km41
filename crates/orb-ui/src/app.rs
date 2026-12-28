@@ -1200,8 +1200,8 @@ impl App {
         /// (is the 808, section origin, [x y w h] in the section, name)
         type Area = (bool, (f32, f32), [f32; 4], &'static str);
         let areas: [Area; 4] = [
-            (true, o8, [10.0, 71.0, 264.0, 14.0], "legend808"),
-            (true, o8, [78.0, 43.0, 106.0, 12.0], "upper808"),
+            (true, o8, [9.0, 71.0, 348.0, 14.0], "legend808"),
+            (true, o8, [96.0, 43.0, 145.0, 12.0], "upper808"),
             (false, o9, [4.0, 4.0, 358.0, 14.0], "legend909"),
             (false, o9, [26.0, 74.0, 336.0, 15.0], "names909"),
         ];

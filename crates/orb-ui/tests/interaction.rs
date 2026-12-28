@@ -316,14 +316,37 @@ fn tr909_step_click_cycles_and_modifiers_pick_the_value() {
     assert_eq!(&h.app.panel.steps909[1][5..10], &[1, 1, 1, 1, 0]);
 }
 
+/// Every 808 selector answers over its whole drawn width: the tap areas once stayed at the
+/// original's width when the panel was widened, which left CY, OH, CH, CL and MA dead.
+#[test]
+fn every_808_selector_answers_across_its_drawn_cell() {
+    use orb_ui_art::parts::{CELL_X0_808, PITCH_808};
+    let mut h = Harness::new();
+    let o = layout::TR808_ORIGIN;
+    // (first instrument, one past the last, y of the row's middle): the legend row AC..CH and
+    // the upper labels LC MC HC CL MA
+    for (from, to, y) in [(0, 12, 78.0), (3, 8, 49.0)] {
+        for i in from..to {
+            for dx in [1.5, PITCH_808 / 2.0, PITCH_808 - 1.5] {
+                h.app.panel.select_instrument(true, (i + 6) % 12);
+                let x = CELL_X0_808 + PITCH_808 * i as f32 + dx;
+                h.move_to(Pos2::new(o.0 + x, o.1 + y));
+                h.down(Modifiers::NONE);
+                h.up();
+                assert_eq!(h.app.panel.inst808, i, "a tap at x {x}, y {y}");
+            }
+        }
+    }
+}
+
 #[test]
 fn instrument_legends_select_and_drag_keeps_selecting() {
     let mut h = Harness::new();
-    // The 808 legend: 12 cells of 22 px from x 100, y 351..365.
-    h.move_to(Pos2::new(100.0 + 22.0 * 9.0 + 5.0, 358.0));
+    // The 808 legend: 12 cells of 29 px from x 99, y 351..365.
+    h.move_to(Pos2::new(99.0 + 29.0 * 9.0 + 5.0, 358.0));
     h.down(Modifiers::NONE);
     assert_eq!(h.app.panel.inst808, 9);
-    h.move_to(Pos2::new(100.0 + 22.0 * 11.0 + 5.0, 358.0));
+    h.move_to(Pos2::new(99.0 + 29.0 * 11.0 + 5.0, 358.0));
     assert_eq!(h.app.panel.inst808, 11);
     h.up();
     // The 909 legend, AC included; the area under AC's level knob no longer selects.
