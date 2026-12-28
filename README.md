@@ -44,9 +44,7 @@ move around.
 Found a bug or want a feature? [Open an issue](https://github.com/KazMace/afterbirth-km41/issues).
 If you like the app, a star on this page helps other people find it.
 
-A sentence or two about how you use it helps even more:
-[send a short review through harrowtech.ai](https://harrowtech.ai/apps/afterbirth-km41/#review) and say how you want to
-be named. Want an app of your own built? That is the same place to ask.
+Want an app of your own built? Ask at [harrowtech.ai](https://harrowtech.ai/).
 
 ### Licence and credit
 
